@@ -78,6 +78,7 @@ function wvVorschlag(text, ab) {  // füllt die Felder der Erinnerung im geöffn
   $('#m-wvhint').textContent = r.zitat ? `Aus dem Brief erkannt: „${r.zitat}“. Die Erinnerung erscheint ab dem gewählten Tag in der Übersicht.` : 'Keine Frist im Brieftext gefunden – Vorschlag: 14 Tage. Bitte anpassen.';
   return r;
 }
+const fett = h => h.replace(/\*\*(\S(?:[\s\S]*?\S)?)\*\*/g, '<b>$1</b>');  // **Text** im Brief fett (wie beim Druck)
 const kiChat = () => !!(D.claude && D.claude.anbieter === 'chatgpt');  // ChatGPT über Export statt Claude direkt
 const kiName = () => kiChat() ? 'ChatGPT' : 'Claude';
 const dringend = s => (s || '').includes('!');  // Status mit Ausrufezeichen gilt als dringend (Übersicht, Hervorhebung)
@@ -757,7 +758,7 @@ async function compose(bezugId, editId, vorschlag) {
     const kopf = absender.length ? `<b>${esc(absender[0])}</b><br>${absender.slice(1).map(esc).join('<br>')}` : '';
     const info = [[val('m-zeichen') && 'Ihr Zeichen', val('m-zeichen')], [bezug && 'Ihr Schreiben vom', bezug && dt(bezug.ereignis_datum)], ['Datum', val('m-bdat')]].filter(x => x[0]);
     const teile = val('m-body').split(/\n\s*\n/).filter(x => x.trim()), gruss = teile.length > 1 && /(Grüßen?|Gruß|Hochachtungsvoll)\W*$/.test(teile[teile.length - 2].trim());
-    const absaetze2 = teile.map((x, i) => `<p${gruss && i === teile.length - 1 ? ' class="name"' : ''}>${esc(x.trim()).replace(/\n/g, '<br>')}</p>`).join('');
+    const absaetze2 = teile.map((x, i) => `<p${gruss && i === teile.length - 1 ? ' class="name"' : ''}>${fett(esc(x.trim())).replace(/\n/g, '<br>')}</p>`).join('');
     $('#m-pv').innerHTML = `<div class="a4"><div class="a4-kopf">${kopf}</div><div class="a4-rs">${esc(absender.join(' · '))}</div>
       <div class="a4-an">${esc(val('m-emp').split('\n').map(z => z.trim()).filter(Boolean).join('\n'))}</div>
       <div class="a4-info">${info.map(([k, v]) => `<span>${k}</span><span>${esc(v)}</span>`).join('')}</div>

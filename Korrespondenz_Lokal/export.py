@@ -159,6 +159,11 @@ BRIEF_MASSE = {"rand_links": 25, "rand_rechts": 20, "ruecksende": 49, "empfaenge
                "info": 55, "betreff": 100, "falz1": 105, "loch": 148.5, "falz2": 210}
 
 
+def fett(text):
+    """**Text** wird im Brief fett gedruckt (auch über Zeilenumbrüche innerhalb eines Absatzes)."""
+    return re.sub(r"\*\*(\S(?:.*?\S)?)\*\*", r"<b>\1</b>", text, flags=re.S)
+
+
 def brief_html(e, eigene, drucken=False):
     b = e.get("brief") or {}
     m = BRIEF_MASSE
@@ -168,7 +173,7 @@ def brief_html(e, eigene, drucken=False):
     # Raum für die Unterschrift zwischen Grußformel und Name
     unterschrift = len(teile) >= 2 and re.search(r"(Grüßen?|Gruß|Hochachtungsvoll)\W*$", teile[-2]) and len(teile[-1]) < 80
     klasse = lambda i: ' class="name"' if unterschrift and i == len(teile) - 1 else ""
-    absaetze = "".join(f"<p{klasse(i)}>{esc(t).replace(chr(10), '<br>')}</p>" for i, t in enumerate(teile))
+    absaetze = "".join(f"<p{klasse(i)}>{fett(esc(t)).replace(chr(10), '<br>')}</p>" for i, t in enumerate(teile))
     info = [("Ihr Zeichen", b.get("zeichen")), ("Ihr Schreiben vom", b.get("bezug_datum")), ("Datum", b.get("datum"))]
     anlagen = b.get("anlagen") or []
     empfaenger = "\n".join(z.strip() for z in (b.get("empfaenger") or "").splitlines() if z.strip())
@@ -374,6 +379,8 @@ def test_export(store):
     gruss = brief_html({"titel": "T", "text": "Sehr geehrte Damen und Herren,\n\nText.\n\nMit freundlichen Grüßen\n\nA. Mustermann",
                         "brief": {"empfaenger": "X"}}, "A. Mustermann")
     assert '<p class="name">A. Mustermann</p>' in gruss
+    fettbrief = brief_html({"titel": "T", "text": "Ich **widerspreche** der Forderung über **180,98 €**.\n\n2 ** 3 bleibt", "brief": {}}, "")
+    assert "Ich <b>widerspreche</b> der Forderung über <b>180,98 €</b>." in fettbrief and "2 ** 3 bleibt" in fettbrief
     assert "Lindenweg 4" in seite and "KFZ-2026-1842" in seite and "(Teil 1)" in seite and "print,400" not in seite
     pdf = chronik_pdf(a, akte.kontakte())
     assert pdf.startswith(b"%PDF-1.4") and pdf.rstrip().endswith(b"%%EOF") and b"Chronik" in pdf

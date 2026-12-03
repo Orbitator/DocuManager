@@ -38,7 +38,7 @@ from mail_import import MailImport, migrate_5, test_mail
 
 ROOT = Path(__file__).resolve().parent
 PORT = 8765
-APP_VERSION = "DocuManager 0.23.0 · Wahl der KI, ChatGPT über Export"
+APP_VERSION = "DocuManager 0.23.1 · Fettdruck mit **…** im Brief"
 MAX_UPLOAD = 25 * 1024 * 1024
 MIN_MACOS = "14.0"
 SCHEMA_VERSION = 16

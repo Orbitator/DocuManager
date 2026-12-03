@@ -201,6 +201,8 @@ Teil 2 (umgesetzt, Schemaversion 7):
   (Dokumente/D<Nr> …). Rückweg: Antwort einfügen; Briefe werden erkannt und in den Briefdialog übernommen, sonst als
   Analyse gespeichert (`ki_ergebnis`, Stufe „ChatGPT“), optional als Notiz. Briefdialog im ChatGPT-Modus: ZIP, Auftrag
   kopieren, ChatGPT öffnen, Antwort einfügen. Der Knopf im Vorgang heißt je nach Wahl „Claude“ oder „ChatGPT“.
+- 0.23.1: Im Brieftext wird **Text** fett gedruckt (Druckansicht und Vorschau, `fett()`); die Sternchen bleiben beim
+  Übernehmen aus Claude/ChatGPT erhalten, beide werden angewiesen, Hervorhebungen sparsam so zu setzen.
 - 0.16: Scannen ohne Dialog. „Scannen“ scannt sofort mit dem zuletzt benutzten Scanner (`Daten/scanner.json`):
   Einzug wenn vorhanden, sonst Glas; beidseitig, wenn möglich; 300 dpi Farbe. Die Seiten werden mit PDFKit zu einem
   komprimierten PDF zusammengefügt (leere Rückseiten fallen weg) und landen im Posteingang bzw. Archiv. Nur ein kleines

@@ -26,7 +26,8 @@ AUFTRAEGE = {
 
 FORMAT = """## Format für Briefe (wichtig – DocuManager liest den Brief daran wieder ein)
 
-Wann immer du einen Brief formulierst, gib ihn genau so aus, ohne Markdown-Formatierung im Brieftext:
+Wann immer du einen Brief formulierst, gib ihn genau so aus. Im Brieftext kein Markdown außer **fett** für wenige
+wichtige Stellen (wird fett gedruckt); Aufzählungen mit „–“:
 
 === BETREFF ===
 (eine Zeile, ohne das Wort „Betreff“)
@@ -136,7 +137,7 @@ def test_chatgpt(ki, vorgang_id, dokument_id):
                "=== HINWEISE ===\nAktenzeichen prüfen.\n=== ENDE ===\nViel Erfolg!")
     b = auswerten(antwort)
     assert b == {"betreff": "Widerspruch gegen Ihre Forderung",
-                 "brieftext": "Sehr geehrte Damen und Herren,\n\nich widerspreche.\n\nMit freundlichen Grüßen\n\nA. Mustermann",
+                 "brieftext": "Sehr geehrte Damen und Herren,\n\n**ich widerspreche.**\n\nMit freundlichen Grüßen\n\nA. Mustermann",
                  "hinweise": "Aktenzeichen prüfen."}, b
     assert auswerten("### BETREFF: Kündigung\n### BRIEFTEXT\nSehr geehrte …\n")["betreff"] == "Kündigung"
     assert auswerten("Nur eine Analyse ohne Brief.") is None
