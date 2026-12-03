@@ -167,7 +167,8 @@ def fett(text):
 def brief_html(e, eigene, drucken=False):
     b = e.get("brief") or {}
     m = BRIEF_MASSE
-    absender = [z.strip() for z in (eigene or "").splitlines() if z.strip()]
+    # Absender: im Brief gewählt (z. B. für ein Familienmitglied), sonst Einstellungen → Eigene Angaben
+    absender = [z.strip() for z in (b.get("absender") or eigene or "").splitlines() if z.strip()]
     esc = lambda s: html.escape(s or "")
     teile = [t.strip() for t in re.split(r"\n\s*\n", e.get("text") or "") if t.strip()]
     # Raum für die Unterschrift zwischen Grußformel und Name
@@ -202,7 +203,7 @@ body{{margin:0;background:#eceef3;font-family:Arial,"Helvetica Neue",Helvetica,s
 .marke{{position:absolute;left:4mm;width:5mm;border-top:.25pt solid #888}}
 .marke.loch{{width:7mm}}
 .betreff{{font-weight:700;margin:0 0 8.5mm}}
-.inhalt p{{margin:0 0 4.5mm;orphans:3;widows:3}}
+.inhalt p{{margin:0 0 4.5mm;orphans:1;widows:1}}
 .inhalt p.name{{margin-top:14mm}}
 .anlagen{{margin-top:8mm}}
 .leiste{{position:sticky;top:0;z-index:2;background:#1f2a5a;color:#fff;padding:8px 16px;font-size:13px;display:flex;gap:12px;align-items:center}}
@@ -379,6 +380,8 @@ def test_export(store):
     gruss = brief_html({"titel": "T", "text": "Sehr geehrte Damen und Herren,\n\nText.\n\nMit freundlichen Grüßen\n\nA. Mustermann",
                         "brief": {"empfaenger": "X"}}, "A. Mustermann")
     assert '<p class="name">A. Mustermann</p>' in gruss
+    fuer = brief_html({"titel": "T", "text": "x", "brief": {"absender": "B. Mustermann\nLindenweg 4\n50733 Köln"}}, "A. Mustermann\nLindenweg 4")
+    assert "<b>B. Mustermann</b>" in fuer and "A. Mustermann" not in fuer
     fettbrief = brief_html({"titel": "T", "text": "Ich **widerspreche** der Forderung über **180,98 €**.\n\n2 ** 3 bleibt", "brief": {}}, "")
     assert "Ich <b>widerspreche</b> der Forderung über <b>180,98 €</b>." in fettbrief and "2 ** 3 bleibt" in fettbrief
     assert "Lindenweg 4" in seite and "KFZ-2026-1842" in seite and "(Teil 1)" in seite and "print,400" not in seite

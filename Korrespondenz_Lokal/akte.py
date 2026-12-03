@@ -206,7 +206,7 @@ def _brief(value):
         return None
     if not isinstance(value, dict):
         raise ValueError("Briefangaben: ungültig.")
-    erlaubt = {"empfaenger": 600, "betreff": 300, "zeichen": 120, "bezug_datum": 20, "datum": 20}
+    erlaubt = {"empfaenger": 600, "absender": 600, "betreff": 300, "zeichen": 120, "bezug_datum": 20, "datum": 20}
     brief = {k: _text(value.get(k), k, n) for k, n in erlaubt.items() if value.get(k)}
     anlagen = value.get("anlagen") or []
     if not isinstance(anlagen, list) or len(anlagen) > 30:
@@ -640,7 +640,7 @@ class Akte:
                 JOIN kontakt k ON k.id=b.kontakt_id WHERE b.vorgang_id=? ORDER BY k.name""", vorgang_id)
             v["referenzen"] = q("SELECT * FROM referenz WHERE vorgang_id=? ORDER BY id", vorgang_id)
             v["dokumente"] = q("""SELECT d.id,d.titel,d.dateiname,d.titel_seite,d.titel_quelle,d.ocr_status,d.mime,
-                (d.ansicht IS NOT NULL) AS gedreht, d.drehung_manuell,
+                (d.ansicht IS NOT NULL) AS gedreht, d.drehung_manuell, d.empfaenger, d.dokument_datum,
                 d.angelegt_am,(SELECT count(*) FROM dokument_vorgang x WHERE x.dokument_id=d.id) AS vorgaenge
                 FROM dokument d JOIN dokument_vorgang dv ON dv.dokument_id=d.id
                 WHERE dv.vorgang_id=? AND d.geloescht_am IS NULL ORDER BY d.id DESC""", vorgang_id)

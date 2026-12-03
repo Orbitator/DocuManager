@@ -79,6 +79,68 @@ function wvVorschlag(text, ab) {  // füllt die Felder der Erinnerung im geöffn
   return r;
 }
 const fett = h => h.replace(/\*\*(\S(?:[\s\S]*?\S)?)\*\*/g, '<b>$1</b>');  // **Text** im Brief fett (wie beim Druck)
+// Einfügen aus ChatGPT, Word, Mail: Fettdruck und Überschriften als **…** übernehmen (Textfelder kennen nur Text)
+function htmlZuText(html) {
+  const doc = new DOMParser().parseFromString(html, 'text/html');
+  const lauf = (n, liste) => {
+    if (n.nodeType === 3) return n.textContent.replace(/\s+/g, ' ');
+    if (n.nodeType !== 1) return '';
+    const tag = n.tagName.toLowerCase();
+    if (['script', 'style', 'meta', 'title', 'button', 'svg'].includes(tag)) return '';
+    if (tag === 'br') return '\n';
+    let zaehler = 0;
+    const innen = () => [...n.childNodes].map(k => lauf(k, tag === 'ol' ? () => ++zaehler + '. ' : tag === 'ul' ? () => '– ' : liste)).join('');
+    const fett = t => { const s = t.trim(); return s ? `**${s.replace(/\*\*/g, '')}**` : ''; };
+    if (tag === 'b' || tag === 'strong' || (n.style && /bold|[6-9]00/.test(n.style.fontWeight))) { const t = innen(); return (/^\s/.test(t) ? ' ' : '') + fett(t) + (/\s$/.test(t) ? ' ' : ''); }
+    if (/^h[1-6]$/.test(tag)) return '\n\n' + fett(innen()) + '\n\n';
+    if (tag === 'li') return '\n' + (liste ? liste() : '– ') + innen().trim();
+    if (tag === 'ul' || tag === 'ol') return '\n' + innen() + '\n\n';
+    if (['p', 'div', 'section', 'article', 'blockquote', 'pre', 'tr', 'table'].includes(tag)) return '\n\n' + innen() + '\n\n';
+    return innen();
+  };
+  return lauf(doc.body).split('\n').map(z => z.replace(/[ \t]+/g, ' ').trim()).join('\n').replace(/\n{3,}/g, '\n\n').trim();
+}
+document.addEventListener('paste', ev => {
+  const feld = ev.target;
+  if (!feld || feld.tagName !== 'TEXTAREA' || !ev.clipboardData) return;
+  const html = ev.clipboardData.getData('text/html');
+  if (!html || !/<(b|strong|h[1-6])[\s>]|font-weight/i.test(html)) return;  // ohne Fettdruck: normales Einfügen
+  const text = htmlZuText(html);
+  if (!text) return;
+  ev.preventDefault();
+  feld.setRangeText(text, feld.selectionStart, feld.selectionEnd, 'end');
+  feld.dispatchEvent(new Event('input', {bubbles: true}));
+});
+// Briefvorschau in echten DIN-A4-Seiten: Der Text wird in Originalgröße gesetzt und zeilengenau auf Seiten verteilt –
+// mit denselben Rändern wie beim Druck (Seite 1 ab 100 mm, Folgeseiten ab 15 mm, unten 18 mm frei). Angezeigt wird
+// verkleinert; der Umbruch entspricht damit dem Ausdruck.
+const MM = 96 / 25.4;
+function briefSeiten(ziel, kopfHtml, flussHtml, zoom) {
+  const mess = document.createElement('div'); mess.className = 'bs-fluss bs-mess'; mess.innerHTML = flussHtml; document.body.append(mess);
+  const zeilen = [];
+  for (const el of mess.children) {
+    const lh = parseFloat(getComputedStyle(el).lineHeight), n = Math.max(1, Math.round(el.offsetHeight / lh));
+    for (let k = 0; k < n; k++) zeilen.push({top: el.offsetTop + k * lh, bottom: el.offsetTop + (k + 1) * lh});
+  }
+  mess.remove();
+  const seiten = [];
+  let i = 0;
+  do {
+    const erste = !seiten.length, platz = (erste ? 297 - 100 - 18 : 297 - 15 - 18) * MM, start = erste ? 0 : zeilen[i].top;
+    let j = i;
+    while (j < zeilen.length && zeilen[j].bottom - start <= platz + 0.5) j++;
+    if (j === i && i < zeilen.length) j = i + 1;  // Zeile höher als die Seite
+    seiten.push({start, hoehe: j > i ? zeilen[j - 1].bottom - start : 0});
+    i = j;
+  } while (i < zeilen.length);
+  const blatt = 297 * MM, abstand = 8 * MM, breite = 210 * MM;
+  const f = Math.max(0.2, (ziel.clientWidth - 28) / breite) * zoom;
+  ziel.innerHTML = `<div class="bs-wrap" style="width:${breite * f}px;height:${seiten.length * (blatt + abstand) * f}px"><div class="bs-scale" style="transform:scale(${f})">`
+    + seiten.map((s, k) => `<div class="bs-blatt">${k ? '' : kopfHtml}<div class="bs-fenster" style="top:${k ? 15 : 100}mm;height:${s.hoehe + 1}px">
+      <div class="bs-fluss" style="transform:translateY(${-s.start}px)">${flussHtml}</div></div>
+      ${seiten.length > 1 ? `<span class="bs-nr">Seite ${k + 1} von ${seiten.length}</span>` : ''}</div>`).join('') + '</div></div>';
+  return seiten.length;
+}
 const kiChat = () => !!(D.claude && D.claude.anbieter === 'chatgpt');  // ChatGPT über Export statt Claude direkt
 const kiName = () => kiChat() ? 'ChatGPT' : 'Claude';
 const dringend = s => (s || '').includes('!');  // Status mit Ausrufezeichen gilt als dringend (Übersicht, Hervorhebung)
@@ -671,13 +733,21 @@ async function compose(bezugId, editId, vorschlag) {
   const zielOptionen = () => ziele.map(z => `<option value="${z.k}">${esc(z.text.replace(/\n/g, ', '))}</option>`).join('') + '<option value="frei">Andere Anschrift …</option>';
   const letzter = [...a.eintraege].filter(e => e.art === 'ausgang').sort((x, y) => y.ereignis_datum.localeCompare(x.ereignis_datum))[0];
   const eigName = (D.eigene || '').split('\n')[0] || '';
-  const ctx = {bezug: bezug ? dt(bezug.ereignis_datum) : '[Datum]', letzter: letzter ? dt(letzter.ereignis_datum) : '[Datum]', frist2: dt(plusTage(isoHeute(), 14)), frist4: dt(plusTage(isoHeute(), 28)), name: eigName};
+  // Absender wählbar: eigener Name oder ein Name aus „Zulässige Empfänger“ (z. B. Familienmitglieder), Anschrift aus Eigene Angaben
+  if (!D.empfaenger) { try { D.empfaenger = (await api('empfaenger')).empfaenger; } catch (_) { D.empfaenger = []; } }
+  const absWahl = [...new Set([eigName, ...(D.empfaenger || [])].filter(Boolean))];
+  const bezugDok = bezug && bezug.dokument_id ? a.dokumente.find(d => d.id === bezug.dokument_id) : null;
+  let absName = ((edit && edit.brief && edit.brief.absender) || '').split('\n')[0] || (bezugDok && absWahl.includes(bezugDok.empfaenger) ? bezugDok.empfaenger : eigName);
+  const absZeilen = n => { const z = (D.eigene || '').split('\n').filter(Boolean); return n && n !== eigName ? [n, ...z.slice(1)] : z; };
+  const absHinweis = () => absName && absName !== eigName ? ` Der Brief wird im Namen von ${absName} geschrieben und von ${absName} unterschrieben (nicht von ${eigName}).` : '';
+  const ctx = {bezug: bezug ? dt(bezug.ereignis_datum) : '[Datum]', letzter: letzter ? dt(letzter.ereignis_datum) : '[Datum]', frist2: dt(plusTage(isoHeute(), 14)), frist4: dt(plusTage(isoHeute(), 28)), name: absName || eigName};
   const fill = (t, z) => t.replace(/\{(\w+)\}/g, (m, key) => key === 'anrede' ? anredeFuer(z && z.person) : ctx[key] ?? m);
   const anl = a.eintraege.filter(e => e.dokument_id && e.art !== 'entwurf');
   const b = edit && edit.brief || {};
   modal(edit ? 'Brief bearbeiten' : 'Brief verfassen', `<div class="compose"><div class="stack">
     <div class="cz-zeile">${edit ? '' : `<label>Vorlage<select id="m-tpl">${Object.entries(VORLAGEN).map(([key, t]) => `<option value="${key}">${t[0]}</option>`).join('')}</select></label>`}
      <label class="cz-schmal">Datum<input id="m-bdat" value="${esc(b.datum || dt(isoHeute()))}"></label></div>
+    ${absWahl.length > 1 ? `<label>Absender (in wessen Namen der Brief geschrieben wird)<select id="m-abs">${absWahl.map(n => `<option ${n === absName ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label>` : ''}
     <div class="two"><label>Kontakt<select id="m-kontakt"><option value="">– ohne Adressbuch –</option>${kontaktOptionen}</select></label>
      <label>Anschrift<select id="m-to" ${ziele.length > 1 ? '' : 'hidden'}>${zielOptionen()}</select><span class="muted" id="m-tohint" style="font-size:12.5px" ${ziele.length > 1 ? 'hidden' : ''}>${k ? (ziele[0]?.k === 'n' ? 'Keine Anschrift hinterlegt – bitte ergänzen.' : 'Aktuelle Anschrift aus dem Adressbuch') : 'Kontakt wählen oder Anschrift eintragen'}</span></label></div>
     <label>Empfänger<textarea id="m-emp" rows="5" class="cz-emp">${esc(b.empfaenger || (ziele[0] ? ziele[0].text : ''))}</textarea></label>
@@ -687,7 +757,8 @@ async function compose(bezugId, editId, vorschlag) {
      <button type="button" class="btn sm ghost" data-kiext title="Einschätzung eines Anwalts, einer Beratungsstelle oder einer anderen KI als Grundlage für Analyse und Brief">＋ Einschätzung einbeziehen</button>
      ${kiChat() ? `<button type="button" class="btn sm" data-gptzip title="ZIP mit Auftrag, Akte und Originalen herunterladen und in ChatGPT hochladen">1 · ZIP für ChatGPT</button>
      <button type="button" class="btn sm ghost" data-gptkopie title="Auftrag in die Zwischenablage, um ihn in ChatGPT einzufügen">Auftrag kopieren</button>
-     <a class="btn sm ghost" href="https://chatgpt.com/" target="_blank" rel="noopener">ChatGPT öffnen</a>`
+     <a class="btn sm ghost" href="https://chatgpt.com/" target="_blank" rel="noopener">ChatGPT öffnen</a>
+     <button type="button" class="btn sm pri" data-gptuebernehmen title="Antwort aus ChatGPT kopieren, dann hier klicken: der Text landet bearbeitbar im Brieftext, Fettdruck bleibt erhalten">2 · Aus ChatGPT einfügen</button>`
      : `<button type="button" class="btn sm" data-kib="bewerten">1 · Analysieren &amp; bewerten</button>
      <button type="button" class="btn sm" data-kib="${bezug ? 'antwort' : 'schreiben'}" data-stufe2 disabled title="Zuerst analysieren und eine Option wählen">2 · ${bezug ? 'Antwort' : 'Schreiben'} entwerfen</button>
      <button type="button" class="btn sm ghost" data-kib="ueberarbeiten">Text überarbeiten</button>`}
@@ -701,8 +772,6 @@ async function compose(bezugId, editId, vorschlag) {
      ${a.dokumente.length ? `<label>oder ein Dokument dieses Vorgangs<select id="m-exdok"><option value="">– kein Dokument –</option>${a.dokumente.map(d => `<option value="${d.id}">${esc(d.titel)}</option>`).join('')}</select></label>` : ''}
      <div style="display:flex;gap:6px"><button type="button" class="btn sm pri" data-kiexsave>Einbeziehen</button><button type="button" class="btn sm ghost" data-kiext>Abbrechen</button></div></div>
     <div id="m-kiexliste" class="ck-datum" style="text-align:left"></div>
-    ${kiChat() ? `<div class="kiext"><label style="color:var(--fg)">2 · Antwort aus ChatGPT hier einfügen<textarea id="m-gpttext" rows="4" placeholder="Die ganze Antwort einfügen – der Brief wird an BETREFF / BRIEFTEXT / HINWEISE erkannt."></textarea></label>
-     <div><button type="button" class="btn sm pri" data-gptuebernehmen>In den Brief übernehmen</button></div></div>` : ''}
     <div id="m-kibew" class="kibew" hidden></div>
     <label>Brieftext<textarea id="m-body" class="cz-body">${esc(edit ? edit.text || '' : '')}</textarea></label>
     ${anl.length ? `<label>Anlagen</label><div class="stack" style="gap:4px">${anl.map(e => `<label class="chk"><input type="checkbox" class="m-att" value="${esc(e.titel)}" ${(b.anlagen || []).includes(e.titel) ? 'checked' : ''}>${esc(e.titel)} vom ${dt(e.ereignis_datum)}</label>`).join('')}</div>` : ''}
@@ -720,7 +789,7 @@ async function compose(bezugId, editId, vorschlag) {
     const body = $('#m-body') ? $('#m-body').value : val('m-body');
     if (/\[[^\]]{3,40}\]/.test(body) && !S.platzhalterOk) { S.platzhalterOk = true; toast('Der Text enthält noch Platzhalter in eckigen Klammern. Erneut speichern, um trotzdem fortzufahren.'); return false; }
     S.platzhalterOk = false;
-    const brief = {empfaenger: val('m-emp'), betreff: val('m-subj'), zeichen: val('m-zeichen'), datum: val('m-bdat'), bezug_datum: bezug ? dt(bezug.ereignis_datum) : null,
+    const brief = {absender: absName && absName !== eigName ? absZeilen(absName).join('\n') : null, empfaenger: val('m-emp'), betreff: val('m-subj'), zeichen: val('m-zeichen'), datum: val('m-bdat'), bezug_datum: bezug ? dt(bezug.ereignis_datum) : null,
       anlagen: [...document.querySelectorAll('.m-att:checked')].map(x => x.value)};
     const titel = val('m-subj') || 'Brief';
     const drucken = $('#m-print')?.checked, versand = $('#m-sent')?.checked ? {art: val('m-sva'), datum: val('m-svd'), empfaenger: brief.empfaenger} : null;
@@ -751,7 +820,7 @@ async function compose(bezugId, editId, vorschlag) {
     if (fenster && !entwurfId) fenster.close();
     return false;
   }, edit ? 'Speichern' : 'Entwurf anlegen', 'wide brief');
-  const absender = (D.eigene || '').split('\n').filter(Boolean);
+  let absender = absZeilen(absName);
   const upd = () => {
     const absaetze = val('m-body').split(/\n\s*\n/).filter(x => x.trim()).map(x => `<p>${esc(x).replace(/\n/g, '<br>')}</p>`).join('');
     const anlagen = [...document.querySelectorAll('.m-att:checked')].map(x => esc(x.value));
@@ -759,11 +828,11 @@ async function compose(bezugId, editId, vorschlag) {
     const info = [[val('m-zeichen') && 'Ihr Zeichen', val('m-zeichen')], [bezug && 'Ihr Schreiben vom', bezug && dt(bezug.ereignis_datum)], ['Datum', val('m-bdat')]].filter(x => x[0]);
     const teile = val('m-body').split(/\n\s*\n/).filter(x => x.trim()), gruss = teile.length > 1 && /(Grüßen?|Gruß|Hochachtungsvoll)\W*$/.test(teile[teile.length - 2].trim());
     const absaetze2 = teile.map((x, i) => `<p${gruss && i === teile.length - 1 ? ' class="name"' : ''}>${fett(esc(x.trim())).replace(/\n/g, '<br>')}</p>`).join('');
-    $('#m-pv').innerHTML = `<div class="a4"><div class="a4-kopf">${kopf}</div><div class="a4-rs">${esc(absender.join(' · '))}</div>
-      <div class="a4-an">${esc(val('m-emp').split('\n').map(z => z.trim()).filter(Boolean).join('\n'))}</div>
-      <div class="a4-info">${info.map(([k, v]) => `<span>${k}</span><span>${esc(v)}</span>`).join('')}</div>
-      <i class="a4-m" style="top:calc(105 * var(--mm))"></i><i class="a4-m l" style="top:calc(148.5 * var(--mm))"></i><i class="a4-m" style="top:calc(210 * var(--mm))"></i>
-      <div class="a4-inhalt"><p class="a4-betreff">${esc(val('m-subj'))}</p>${absaetze2}${anlagen.length ? `<p class="a4-anl"><b>Anlagen</b><br>${anlagen.join('<br>')}</p>` : ''}</div></div>`;
+    const kopfHtml = `<div class="bs-kopf">${kopf}</div><div class="bs-rs">${esc(absender.join(' · '))}</div>
+      <div class="bs-an">${esc(val('m-emp').split('\n').map(z => z.trim()).filter(Boolean).join('\n'))}</div>
+      <div class="bs-info">${info.map(([k, v]) => `<span>${k}</span><span>${esc(v)}</span>`).join('')}</div>
+      <i class="bs-m" style="top:105mm"></i><i class="bs-m l" style="top:148.5mm"></i><i class="bs-m" style="top:210mm"></i>`;
+    briefSeiten($('#m-pv'), kopfHtml, `<p class="betreff">${esc(val('m-subj'))}</p>${absaetze2}${anlagen.length ? `<p class="anl"><b>Anlagen</b><br>${anlagen.join('<br>')}</p>` : ''}`, S.pvZoom || 1);
   };
   const vorlage = () => { const t = VORLAGEN[val('m-tpl')], z = ziele.find(x => x.k === val('m-to')) || ziele[0]; $('#m-subj').value = fill(t[1], z); $('#m-body').value = fill(t[2], z); upd(); };
   const box = document.querySelector('.modal');
@@ -822,22 +891,36 @@ async function compose(bezugId, editId, vorschlag) {
       }
     } catch (_) { /* ohne Ablage weiter */ }
   })();
-  const pvZoom = z => { S.pvZoom = Math.min(1, Math.max(0.6, z)); $('#m-pv').style.setProperty('--pvz', S.pvZoom); };
-  pvZoom(S.pvZoom || 1);
+  const pvZoom = z => { S.pvZoom = Math.min(2, Math.max(0.5, Math.round(z * 10) / 10)); upd(); };
+  if (window.ResizeObserver) { let breite = 0; new ResizeObserver(() => { const b = $('#m-pv')?.clientWidth; if (b && Math.abs(b - breite) > 4) { breite = b; upd(); } }).observe($('#m-pv')); }
   box.addEventListener('click', async ev => {
     const zb = ev.target.closest('[data-pvz]'); if (zb) { pvZoom((S.pvZoom || 1) + 0.1 * +zb.dataset.pvz); return; }
-    if (ev.target.closest('[data-gptzip]')) { location.href = gptUrl(a.id, {dokument_id: bezug ? bezug.dokument_id : '', aufgabe: bezug ? 'antwort' : 'schreiben', vorgabe: val('m-kianw'), bewertung_id: S.kiBewertung[bewKey]?.id || ''}); return; }
-    if (ev.target.closest('[data-gptkopie]')) { await gptKopieren(a.id, {dokument_id: bezug ? bezug.dokument_id : null, aufgabe: bezug ? 'antwort' : 'schreiben', vorgabe: val('m-kianw'), bewertung_id: S.kiBewertung[bewKey]?.id || null}); return; }
+    if (ev.target.closest('[data-gptzip]')) { location.href = gptUrl(a.id, {dokument_id: bezug ? bezug.dokument_id : '', aufgabe: bezug ? 'antwort' : 'schreiben', vorgabe: val('m-kianw') + absHinweis(), bewertung_id: S.kiBewertung[bewKey]?.id || ''}); return; }
+    if (ev.target.closest('[data-gptkopie]')) { await gptKopieren(a.id, {dokument_id: bezug ? bezug.dokument_id : null, aufgabe: bezug ? 'antwort' : 'schreiben', vorgabe: val('m-kianw') + absHinweis(), bewertung_id: S.kiBewertung[bewKey]?.id || null}); return; }
     if (ev.target.closest('[data-gptuebernehmen]')) {
+      // Zwischenablage lesen (mit Fettdruck, falls ChatGPT formatiert kopiert hat); der Text landet direkt im Brieftext
+      let text = '';
       try {
-        const r = await api('chatgpt/uebernehmen', {vorgang_id: a.id, dokument_id: bezug ? bezug.dokument_id : null, aufgabe: 'antwort', text: val('m-gpttext')});
-        if (r.brieftext) {
-          if ($('#m-body').dataset.touched && !confirm('Den bisherigen Brieftext durch den Brief aus ChatGPT ersetzen?')) return;
-          if (r.betreff) $('#m-subj').value = r.betreff; $('#m-body').value = r.brieftext; $('#m-body').dataset.touched = '1'; upd();
-          const h = $('#m-kihinweis'); h.hidden = !r.hinweise; h.innerHTML = r.hinweise ? `${I('ki')} <b>Hinweise von ChatGPT:</b> ${esc(r.hinweise)}` : '';
-          $('#m-gpttext').value = ''; toast('Brief aus ChatGPT übernommen und gespeichert.');
-        } else { S.kiBewertung[bewKey] = {id: r.id, text: r.text}; zeigeBewertung(S.kiBewertung[bewKey]); $('#m-gpttext').value = '';
-          toast('Kein Brief erkannt (Markierungen BETREFF/BRIEFTEXT fehlen). Als Analyse gespeichert – sie geht ins nächste ZIP mit.'); }
+        if (navigator.clipboard.read) {
+          for (const teil of await navigator.clipboard.read()) {
+            if (teil.types.includes('text/html')) { text = htmlZuText(await (await teil.getType('text/html')).text()); break; }
+            if (teil.types.includes('text/plain')) text = await (await teil.getType('text/plain')).text();
+          }
+        } else text = await navigator.clipboard.readText();
+      } catch (_) { toast('Kein Zugriff auf die Zwischenablage. Bitte in den Brieftext klicken und mit ⌘V einfügen – Fettdruck bleibt erhalten.'); $('#m-body').focus(); return; }
+      if (!text.trim()) { toast('Die Zwischenablage ist leer. In ChatGPT die Antwort kopieren und erneut klicken.'); return; }
+      if ($('#m-body').dataset.touched && !confirm('Den bisherigen Brieftext durch den Text aus ChatGPT ersetzen?')) return;
+      try {
+        const r = await api('chatgpt/uebernehmen', {vorgang_id: a.id, dokument_id: bezug ? bezug.dokument_id : null, aufgabe: 'antwort', text});
+        let brieftext = r.brieftext || text.trim(), betreff = r.betreff;
+        if (!r.brieftext) {  // ohne Markierungen: ganzer Text ist der Brief; eine Zeile „Betreff: …“ wird zum Betreff
+          const m = brieftext.match(/^\s*\**\s*Betreff:?\s*\**\s*(.+?)\s*\**\s*(?:\n+|$)/i);
+          if (m) { betreff = m[1].replace(/\*\*/g, ''); brieftext = brieftext.slice(m[0].length).trim(); }
+        }
+        if (betreff) $('#m-subj').value = betreff;
+        $('#m-body').value = brieftext; $('#m-body').dataset.touched = '1'; upd();
+        const h = $('#m-kihinweis'); h.hidden = !r.hinweise; h.innerHTML = r.hinweise ? `${I('ki')} <b>Hinweise von ChatGPT:</b> ${esc(r.hinweise)}` : '';
+        $('#m-body').scrollIntoView({block: 'nearest'}); toast('Text aus ChatGPT im Brieftext – bitte prüfen und anpassen.');
       } catch (err) { toast(err.message); }
       return;
     }
@@ -880,7 +963,7 @@ async function compose(bezugId, editId, vorschlag) {
     k.innerHTML = `<span class="spin"></span>${aufgabe === 'bewerten' ? 'Claude prüft die Akte …' : 'Claude schreibt …'}`;
     try {
       const r = await api('claude/fragen', {vorgang_id: a.id, dokument_id: bezug ? bezug.dokument_id : null, verlauf: [], aufgabe,
-        anweisung: val('m-kianw'), entwurf: val('m-body'), empfaenger: val('m-emp'), bewertung: bew ? bew.text : '', option,
+        anweisung: val('m-kianw') + absHinweis(), entwurf: val('m-body'), empfaenger: val('m-emp'), bewertung: bew ? bew.text : '', option,
         gespraech: 'brief-' + bewKey, frage: [alt.replace(/<[^>]+>/g, '').replace(/^\d · /, ''), option, val('m-kianw')].filter(Boolean).join(' – ')});
       if (!document.body.contains(box)) return;
       if (aufgabe === 'bewerten') { S.kiBewertung[bewKey] = r; zeigeBewertung(r); $('#m-kibew').scrollIntoView({block: 'nearest'}); throw null; }
@@ -892,6 +975,13 @@ async function compose(bezugId, editId, vorschlag) {
     zweiter.disabled = war2 && !S.kiBewertung[bewKey];
   });
   box.addEventListener('change', ev => {
+    if (ev.target.id === 'm-abs') {  // Absender wechseln: Kopf, Rücksendezeile und Unterschrift anpassen
+      const alt = absName; absName = ev.target.value; absender = absZeilen(absName); ctx.name = absName;
+      const body = $('#m-body'), teile = body.value.split(/\n\s*\n/);
+      if (teile.length && teile[teile.length - 1].trim() === alt) { teile[teile.length - 1] = absName; body.value = teile.join('\n\n'); }
+      else body.value = body.value.replace(new RegExp('(Grüßen?|Gruß)\\s*\\n+\\s*' + alt.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s*$'), '$1\n' + absName);
+      upd(); return;
+    }
     if (ev.target.id === 'm-kialt' && ev.target.value !== '') {
       const g = entwuerfe[+ev.target.value]; ev.target.value = '';
       if ($('#m-body').dataset.touched && !confirm('Den bisherigen Brieftext durch diesen früheren Entwurf ersetzen?')) return;

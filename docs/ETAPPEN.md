@@ -203,6 +203,14 @@ Teil 2 (umgesetzt, Schemaversion 7):
   kopieren, ChatGPT öffnen, Antwort einfügen. Der Knopf im Vorgang heißt je nach Wahl „Claude“ oder „ChatGPT“.
 - 0.23.1: Im Brieftext wird **Text** fett gedruckt (Druckansicht und Vorschau, `fett()`); die Sternchen bleiben beim
   Übernehmen aus Claude/ChatGPT erhalten, beide werden angewiesen, Hervorhebungen sparsam so zu setzen.
+- 0.24.0: **Absender wählbar** im Briefdialog (eigener Name oder ein Name aus „Zulässige Empfänger“, z. B.
+  Familienmitglieder; Anschrift aus Eigene Angaben). Vorgewählt wird der Empfänger des Bezugsschreibens; Kopf,
+  Rücksendezeile und Unterschrift wechseln mit, gespeichert in `brief.absender`; Claude/ChatGPT erfahren, in wessen Namen
+  geschrieben wird. **Einfügen mit Fettdruck**: Aus ChatGPT, Word oder Mail kopierter formatierter Text wird beim
+  Einfügen in Textfelder in **…** umgesetzt (Überschriften fett, Listen mit „–“). ChatGPT-Modus: statt eines Einfügefelds
+  ein Knopf „2 · Aus ChatGPT einfügen“, der die Zwischenablage direkt in den Brieftext übernimmt. **Vorschau mit echten
+  Seiten**: Text in Originalgröße gesetzt und zeilengenau verteilt (Seite 1 ab 100 mm, Folgeseiten ab 15 mm, unten
+  18 mm), verkleinert angezeigt; Druck ohne Witwen-/Waisenregel, damit der Umbruch übereinstimmt (im PDF geprüft).
 - 0.16: Scannen ohne Dialog. „Scannen“ scannt sofort mit dem zuletzt benutzten Scanner (`Daten/scanner.json`):
   Einzug wenn vorhanden, sonst Glas; beidseitig, wenn möglich; 300 dpi Farbe. Die Seiten werden mit PDFKit zu einem
   komprimierten PDF zusammengefügt (leere Rückseiten fallen weg) und landen im Posteingang bzw. Archiv. Nur ein kleines

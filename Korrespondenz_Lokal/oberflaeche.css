@@ -547,3 +547,21 @@ button.norm{font:inherit;color:var(--accent,#2f4bd0);background:none;border:0;pa
 .gpt-schritte{margin:0;padding-left:20px;font-size:13.5px;display:flex;flex-direction:column;gap:3px}
 .gpt-alt{border:1px solid var(--line);border-radius:8px;padding:6px 10px;margin-bottom:6px;background:var(--surface)}.gpt-alt summary{cursor:pointer;font-size:13px}
 .compose .kiext textarea{min-height:0}
+
+/* Briefvorschau: echte A4-Seiten in Originalgröße, per transform verkleinert (Umbruch wie beim Druck) */
+.bs-wrap{position:relative;margin:0 auto}
+.bs-scale{position:absolute;top:0;left:0;transform-origin:top left;width:210mm}
+.bs-blatt{width:210mm;height:297mm;margin-bottom:8mm;position:relative;overflow:hidden;background:#fff;color:#000;box-shadow:0 2px 12px rgba(0,0,0,.18);
+  font-family:Arial,"Helvetica Neue",Helvetica,sans-serif;font-size:10.5pt;line-height:1.35}
+.bs-kopf{position:absolute;top:15mm;right:20mm;text-align:right;font-size:9pt;line-height:1.4}.bs-kopf b{font-size:10.5pt}
+.bs-rs{position:absolute;top:49mm;left:25mm;width:85mm;font-size:7pt;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border-bottom:.25pt solid #000;padding-bottom:.5mm}
+.bs-an{position:absolute;top:55mm;left:25mm;width:85mm;max-height:35mm;overflow:hidden;white-space:pre-line;line-height:1.25}
+.bs-info{position:absolute;top:55mm;left:125mm;width:65mm;font-size:9pt;line-height:1.5;display:grid;grid-template-columns:auto 1fr;gap:0 4mm}
+.bs-info span:nth-child(odd){color:#444}
+.bs-m{position:absolute;left:4mm;width:5mm;border-top:.25pt solid #888}.bs-m.l{width:7mm}
+.bs-fenster{position:absolute;left:25mm;width:165mm;overflow:hidden}
+.bs-fluss{width:165mm;font-family:Arial,"Helvetica Neue",Helvetica,sans-serif;font-size:10.5pt;line-height:1.35;color:#000}
+.bs-fluss p{margin:0 0 4.5mm}.bs-fluss p.betreff{font-weight:700;margin:0 0 8.5mm}.bs-fluss p.name{margin-top:14mm}.bs-fluss p.anl{margin-top:8mm}
+.bs-mess{position:absolute;left:-10000px;top:0;visibility:hidden}
+.bs-nr{position:absolute;bottom:5mm;left:0;right:0;text-align:center;font-size:8pt;color:#9aa0b0}
+.modal.brief .compose .pv{container-type:normal}
