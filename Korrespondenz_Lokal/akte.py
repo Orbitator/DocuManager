@@ -212,6 +212,14 @@ def _brief(value):
     if not isinstance(anlagen, list) or len(anlagen) > 30:
         raise ValueError("Anlagen: ungültige Liste.")
     brief["anlagen"] = [_text(a, "Anlage", 200, True) for a in anlagen]
+    if value.get("schrift") not in (None, ""):  # Schriftgrad des Brieftexts in Punkt
+        try:
+            schrift = round(float(value["schrift"]) * 2) / 2
+        except (TypeError, ValueError):
+            raise ValueError("Schriftgrad: ungültig.") from None
+        if not 8 <= schrift <= 12:
+            raise ValueError("Schriftgrad zwischen 8 und 12 pt.")
+        brief["schrift"] = schrift
     return json.dumps(brief, ensure_ascii=False)
 
 

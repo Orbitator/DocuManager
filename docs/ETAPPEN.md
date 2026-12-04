@@ -213,6 +213,8 @@ Teil 2 (umgesetzt, Schemaversion 7):
   18 mm), verkleinert angezeigt; Druck ohne Witwen-/Waisenregel, damit der Umbruch übereinstimmt (im PDF geprüft).
 - 0.24.1: Apple Mail: Vorgabe-Markierung jetzt Gelb („Nachverfolgung“) statt Grau („Erfasster Beleg“); eine gespeicherte
   Einstellung Grau wird einmalig auf Gelb umgestellt (`mail_markierung_gelb`), danach gilt die Wahl in den Einstellungen.
+- 0.24.2: Schriftgrad des Brieftexts je Brief einstellbar (A− / A+ über der Vorschau, 8–12 pt in 0,5-pt-Schritten,
+  Vorgabe 10,5 pt), gespeichert in `brief.schrift`; gilt für Brieftext, Betreff und Anschrift in Vorschau und Druck.
 - 0.16: Scannen ohne Dialog. „Scannen“ scannt sofort mit dem zuletzt benutzten Scanner (`Daten/scanner.json`):
   Einzug wenn vorhanden, sonst Glas; beidseitig, wenn möglich; 300 dpi Farbe. Die Seiten werden mit PDFKit zu einem
   komprimierten PDF zusammengefügt (leere Rückseiten fallen weg) und landen im Posteingang bzw. Archiv. Nur ein kleines

@@ -115,8 +115,8 @@ document.addEventListener('paste', ev => {
 // mit denselben Rändern wie beim Druck (Seite 1 ab 100 mm, Folgeseiten ab 15 mm, unten 18 mm frei). Angezeigt wird
 // verkleinert; der Umbruch entspricht damit dem Ausdruck.
 const MM = 96 / 25.4;
-function briefSeiten(ziel, kopfHtml, flussHtml, zoom) {
-  const mess = document.createElement('div'); mess.className = 'bs-fluss bs-mess'; mess.innerHTML = flussHtml; document.body.append(mess);
+function briefSeiten(ziel, kopfHtml, flussHtml, zoom, schrift = 10.5) {
+  const mess = document.createElement('div'); mess.className = 'bs-fluss bs-mess'; mess.style.fontSize = schrift + 'pt'; mess.innerHTML = flussHtml; document.body.append(mess);
   const zeilen = [];
   for (const el of mess.children) {
     const lh = parseFloat(getComputedStyle(el).lineHeight), n = Math.max(1, Math.round(el.offsetHeight / lh));
@@ -135,9 +135,10 @@ function briefSeiten(ziel, kopfHtml, flussHtml, zoom) {
   } while (i < zeilen.length);
   const blatt = 297 * MM, abstand = 8 * MM, breite = 210 * MM;
   const f = Math.max(0.2, (ziel.clientWidth - 28) / breite) * zoom;
+  kopfHtml = kopfHtml.replace('<div class="bs-an">', `<div class="bs-an" style="font-size:${schrift}pt">`);
   ziel.innerHTML = `<div class="bs-wrap" style="width:${breite * f}px;height:${seiten.length * (blatt + abstand) * f}px"><div class="bs-scale" style="transform:scale(${f})">`
     + seiten.map((s, k) => `<div class="bs-blatt">${k ? '' : kopfHtml}<div class="bs-fenster" style="top:${k ? 15 : 100}mm;height:${s.hoehe + 1}px">
-      <div class="bs-fluss" style="transform:translateY(${-s.start}px)">${flussHtml}</div></div>
+      <div class="bs-fluss" style="transform:translateY(${-s.start}px);font-size:${schrift}pt">${flussHtml}</div></div>
       ${seiten.length > 1 ? `<span class="bs-nr">Seite ${k + 1} von ${seiten.length}</span>` : ''}</div>`).join('') + '</div></div>';
   return seiten.length;
 }
@@ -744,6 +745,7 @@ async function compose(bezugId, editId, vorschlag) {
   const fill = (t, z) => t.replace(/\{(\w+)\}/g, (m, key) => key === 'anrede' ? anredeFuer(z && z.person) : ctx[key] ?? m);
   const anl = a.eintraege.filter(e => e.dokument_id && e.art !== 'entwurf');
   const b = edit && edit.brief || {};
+  let schrift = b.schrift || 10.5;  // Schriftgrad des Brieftexts, in 0,5-pt-Schritten
   modal(edit ? 'Brief bearbeiten' : 'Brief verfassen', `<div class="compose"><div class="stack">
     <div class="cz-zeile">${edit ? '' : `<label>Vorlage<select id="m-tpl">${Object.entries(VORLAGEN).map(([key, t]) => `<option value="${key}">${t[0]}</option>`).join('')}</select></label>`}
      <label class="cz-schmal">Datum<input id="m-bdat" value="${esc(b.datum || dt(isoHeute()))}"></label></div>
@@ -784,12 +786,13 @@ async function compose(bezugId, editId, vorschlag) {
      <span id="m-sentopt" class="two" hidden><label>Versandart<select id="m-sva">${VERSAND.map(v => `<option>${v}</option>`).join('')}</select></label><label>Versanddatum<input id="m-svd" type="date" value="${isoHeute()}"></label></span></div>`}
     <p class="muted" style="margin:0;font-size:12.5px">Ihr Absender kommt aus Einstellungen → Eigene Angaben. Platzhalter in eckigen Klammern bitte ersetzen.</p></div>
    <div class="cz-rechts"><div class="cz-pvkopf"><span>Vorschau · DIN A4, Anschrift im Sichtfenster</span><span class="sp"></span>
-    <button type="button" class="btn sm ghost" data-pvz="-1" title="Kleiner">−</button><button type="button" class="btn sm ghost" data-pvz="1" title="Größer">＋</button></div>
+    <span class="cz-schrift" title="Schriftgrad des Brieftexts (Druck)">Schrift <button type="button" class="btn sm ghost" data-schrift="-0.5" aria-label="Schrift kleiner">A−</button><b id="m-schrift">${String(schrift).replace('.', ',')} pt</b><button type="button" class="btn sm ghost" data-schrift="0.5" aria-label="Schrift größer">A+</button></span>
+    <span class="cz-trenner"></span>Ansicht <button type="button" class="btn sm ghost" data-pvz="-1" title="Vorschau kleiner">−</button><button type="button" class="btn sm ghost" data-pvz="1" title="Vorschau größer">＋</button></div>
     <div class="pv" id="m-pv" aria-label="Vorschau"></div></div></div>`, async () => {
     const body = $('#m-body') ? $('#m-body').value : val('m-body');
     if (/\[[^\]]{3,40}\]/.test(body) && !S.platzhalterOk) { S.platzhalterOk = true; toast('Der Text enthält noch Platzhalter in eckigen Klammern. Erneut speichern, um trotzdem fortzufahren.'); return false; }
     S.platzhalterOk = false;
-    const brief = {absender: absName && absName !== eigName ? absZeilen(absName).join('\n') : null, empfaenger: val('m-emp'), betreff: val('m-subj'), zeichen: val('m-zeichen'), datum: val('m-bdat'), bezug_datum: bezug ? dt(bezug.ereignis_datum) : null,
+    const brief = {schrift: schrift !== 10.5 ? schrift : null, absender: absName && absName !== eigName ? absZeilen(absName).join('\n') : null, empfaenger: val('m-emp'), betreff: val('m-subj'), zeichen: val('m-zeichen'), datum: val('m-bdat'), bezug_datum: bezug ? dt(bezug.ereignis_datum) : null,
       anlagen: [...document.querySelectorAll('.m-att:checked')].map(x => x.value)};
     const titel = val('m-subj') || 'Brief';
     const drucken = $('#m-print')?.checked, versand = $('#m-sent')?.checked ? {art: val('m-sva'), datum: val('m-svd'), empfaenger: brief.empfaenger} : null;
@@ -832,7 +835,7 @@ async function compose(bezugId, editId, vorschlag) {
       <div class="bs-an">${esc(val('m-emp').split('\n').map(z => z.trim()).filter(Boolean).join('\n'))}</div>
       <div class="bs-info">${info.map(([k, v]) => `<span>${k}</span><span>${esc(v)}</span>`).join('')}</div>
       <i class="bs-m" style="top:105mm"></i><i class="bs-m l" style="top:148.5mm"></i><i class="bs-m" style="top:210mm"></i>`;
-    briefSeiten($('#m-pv'), kopfHtml, `<p class="betreff">${esc(val('m-subj'))}</p>${absaetze2}${anlagen.length ? `<p class="anl"><b>Anlagen</b><br>${anlagen.join('<br>')}</p>` : ''}`, S.pvZoom || 1);
+    briefSeiten($('#m-pv'), kopfHtml, `<p class="betreff">${esc(val('m-subj'))}</p>${absaetze2}${anlagen.length ? `<p class="anl"><b>Anlagen</b><br>${anlagen.join('<br>')}</p>` : ''}`, S.pvZoom || 1, schrift);
   };
   const vorlage = () => { const t = VORLAGEN[val('m-tpl')], z = ziele.find(x => x.k === val('m-to')) || ziele[0]; $('#m-subj').value = fill(t[1], z); $('#m-body').value = fill(t[2], z); upd(); };
   const box = document.querySelector('.modal');
@@ -895,6 +898,8 @@ async function compose(bezugId, editId, vorschlag) {
   if (window.ResizeObserver) { let breite = 0; new ResizeObserver(() => { const b = $('#m-pv')?.clientWidth; if (b && Math.abs(b - breite) > 4) { breite = b; upd(); } }).observe($('#m-pv')); }
   box.addEventListener('click', async ev => {
     const zb = ev.target.closest('[data-pvz]'); if (zb) { pvZoom((S.pvZoom || 1) + 0.1 * +zb.dataset.pvz); return; }
+    const sb = ev.target.closest('[data-schrift]');
+    if (sb) { schrift = Math.min(12, Math.max(8, schrift + +sb.dataset.schrift)); $('#m-schrift').textContent = String(schrift).replace('.', ',') + ' pt'; upd(); return; }
     if (ev.target.closest('[data-gptzip]')) { location.href = gptUrl(a.id, {dokument_id: bezug ? bezug.dokument_id : '', aufgabe: bezug ? 'antwort' : 'schreiben', vorgabe: val('m-kianw') + absHinweis(), bewertung_id: S.kiBewertung[bewKey]?.id || ''}); return; }
     if (ev.target.closest('[data-gptkopie]')) { await gptKopieren(a.id, {dokument_id: bezug ? bezug.dokument_id : null, aufgabe: bezug ? 'antwort' : 'schreiben', vorgabe: val('m-kianw') + absHinweis(), bewertung_id: S.kiBewertung[bewKey]?.id || null}); return; }
     if (ev.target.closest('[data-gptuebernehmen]')) {

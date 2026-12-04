@@ -565,3 +565,5 @@ button.norm{font:inherit;color:var(--accent,#2f4bd0);background:none;border:0;pa
 .bs-mess{position:absolute;left:-10000px;top:0;visibility:hidden}
 .bs-nr{position:absolute;bottom:5mm;left:0;right:0;text-align:center;font-size:8pt;color:#9aa0b0}
 .modal.brief .compose .pv{container-type:normal}
+.cz-schrift{display:inline-flex;align-items:center;gap:4px}.cz-schrift b{min-width:48px;text-align:center;color:var(--fg);font-weight:600}
+.cz-trenner{width:1px;height:16px;background:var(--line-strong);margin:0 8px}

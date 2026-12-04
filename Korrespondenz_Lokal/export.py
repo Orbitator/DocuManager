@@ -167,6 +167,7 @@ def fett(text):
 def brief_html(e, eigene, drucken=False):
     b = e.get("brief") or {}
     m = BRIEF_MASSE
+    schrift = b.get("schrift") or 10.5  # Schriftgrad des Brieftexts (pt), im Briefdialog wählbar
     # Absender: im Brief gewählt (z. B. für ein Familienmitglied), sonst Einstellungen → Eigene Angaben
     absender = [z.strip() for z in (b.get("absender") or eigene or "").splitlines() if z.strip()]
     esc = lambda s: html.escape(s or "")
@@ -190,7 +191,7 @@ def brief_html(e, eigene, drucken=False):
 body{{margin:0;background:#eceef3;font-family:Arial,"Helvetica Neue",Helvetica,sans-serif;color:#000;
   -webkit-print-color-adjust:exact;print-color-adjust:exact}}
 .blatt{{width:210mm;min-height:297mm;margin:12px auto;background:#fff;position:relative;
-  padding:calc({m['betreff']}mm - var(--oben)) {m['rand_rechts']}mm 20mm {m['rand_links']}mm;font-size:10.5pt;line-height:1.35;box-shadow:0 2px 12px rgba(0,0,0,.15)}}
+  padding:calc({m['betreff']}mm - var(--oben)) {m['rand_rechts']}mm 20mm {m['rand_links']}mm;font-size:{schrift}pt;line-height:1.35;box-shadow:0 2px 12px rgba(0,0,0,.15)}}
 .kopf{{position:absolute;top:calc(15mm - var(--oben));right:{m['rand_rechts']}mm;text-align:right;font-size:9pt;line-height:1.4}}
 .kopf b{{font-size:10.5pt}}
 .ruecksende{{position:absolute;top:calc({m['ruecksende']}mm - var(--oben));left:{m['rand_links']}mm;width:85mm;font-size:7pt;line-height:1.2;
@@ -382,6 +383,8 @@ def test_export(store):
     assert '<p class="name">A. Mustermann</p>' in gruss
     fuer = brief_html({"titel": "T", "text": "x", "brief": {"absender": "B. Mustermann\nLindenweg 4\n50733 Köln"}}, "A. Mustermann\nLindenweg 4")
     assert "<b>B. Mustermann</b>" in fuer and "A. Mustermann" not in fuer
+    assert "font-size:9.5pt;line-height:1.35" in brief_html({"titel": "T", "text": "x", "brief": {"schrift": 9.5}}, "")
+    assert "font-size:10.5pt;line-height:1.35" in brief_html({"titel": "T", "text": "x", "brief": {}}, "")
     fettbrief = brief_html({"titel": "T", "text": "Ich **widerspreche** der Forderung über **180,98 €**.\n\n2 ** 3 bleibt", "brief": {}}, "")
     assert "Ich <b>widerspreche</b> der Forderung über <b>180,98 €</b>." in fettbrief and "2 ** 3 bleibt" in fettbrief
     assert "Lindenweg 4" in seite and "KFZ-2026-1842" in seite and "(Teil 1)" in seite and "print,400" not in seite
