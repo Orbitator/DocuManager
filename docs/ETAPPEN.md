@@ -211,6 +211,8 @@ Teil 2 (umgesetzt, Schemaversion 7):
   ein Knopf „2 · Aus ChatGPT einfügen“, der die Zwischenablage direkt in den Brieftext übernimmt. **Vorschau mit echten
   Seiten**: Text in Originalgröße gesetzt und zeilengenau verteilt (Seite 1 ab 100 mm, Folgeseiten ab 15 mm, unten
   18 mm), verkleinert angezeigt; Druck ohne Witwen-/Waisenregel, damit der Umbruch übereinstimmt (im PDF geprüft).
+- 0.24.1: Apple Mail: Vorgabe-Markierung jetzt Gelb („Nachverfolgung“) statt Grau („Erfasster Beleg“); eine gespeicherte
+  Einstellung Grau wird einmalig auf Gelb umgestellt (`mail_markierung_gelb`), danach gilt die Wahl in den Einstellungen.
 - 0.16: Scannen ohne Dialog. „Scannen“ scannt sofort mit dem zuletzt benutzten Scanner (`Daten/scanner.json`):
   Einzug wenn vorhanden, sonst Glas; beidseitig, wenn möglich; 300 dpi Farbe. Die Seiten werden mit PDFKit zu einem
   komprimierten PDF zusammengefügt (leere Rückseiten fallen weg) und landen im Posteingang bzw. Archiv. Nur ein kleines

@@ -103,7 +103,7 @@ Erst wenn Schritt 2 bis 4 funktionieren. Die bisherige Anwendung vorher beenden.
 
 ## 7. Apple Mail
 
-1. In Mail zwei E-Mails mit der Markierung „Erfasster Beleg“ (grau) versehen, eine davon mit PDF-Anlage.
+1. In Mail zwei E-Mails mit der Markierung „Nachverfolgung“ (gelb) versehen, eine davon mit PDF-Anlage.
 2. In der Anwendung im **Posteingang** auf **„Aus Mail holen“** klicken.
 3. Beim ersten Mal fragt macOS, ob Terminal bzw. Python „Mail“ steuern darf: **OK**.
    Falls die Frage nicht kommt oder abgelehnt wurde: Systemeinstellungen → Datenschutz & Sicherheit → Automation.

@@ -1,6 +1,6 @@
 """Übernahme von E-Mails aus Apple Mail.
 
-E-Mails mit einer bestimmten Markierung (Vorgabe: Grau, in Mail „Erfasster Beleg“) werden über die
+E-Mails mit einer bestimmten Markierung (Vorgabe: Gelb, in Mail „Nachverfolgung“; früher Grau) werden über die
 macOS-Automatisierung (osascript, JavaScript for Automation) gelesen und in den Posteingang übernommen:
 die E-Mail selbst als Dokument mit Text, unterstützte Anlagen (PDF, JPEG, PNG, TIFF) als eigene Dokumente.
 Doppelungen verhindern zwei Prüfungen: die Message-ID und ein Fingerabdruck (SHA-256) der ganzen E-Mail.
@@ -121,9 +121,17 @@ class MailImport:
         self.runner = runner or self._osascript
 
     def markierung(self):
-        with closing(self.store.connect()) as db:
+        """Markierungsfarbe der zu übernehmenden E-Mails. Vorgabe Gelb („Nachverfolgung“). Die frühere Vorgabe Grau
+        („Erfasster Beleg“) wird einmalig auf Gelb umgestellt; danach gilt, was in den Einstellungen gewählt wird."""
+        with closing(self.store.connect()) as db, db:
             row = db.execute("SELECT wert FROM einstellung WHERE schluessel='mail_markierung'").fetchone()
-            return int(row[0]) if row else 6
+            umgestellt = db.execute("SELECT 1 FROM einstellung WHERE schluessel='mail_markierung_gelb'").fetchone()
+            if not umgestellt:
+                db.execute("INSERT OR REPLACE INTO einstellung(schluessel,wert) VALUES('mail_markierung_gelb','1')")
+                if row and row[0] == "6":
+                    db.execute("UPDATE einstellung SET wert='2' WHERE schluessel='mail_markierung'")
+                    return 2
+            return int(row[0]) if row else 2
 
     def markierung_setzen(self, index):
         if index not in FARBEN:
@@ -274,7 +282,7 @@ def test_mail(store):
         {"id": "abc123@unitask.example", "mailbox": "INBOX", "source": raw.decode("utf-8")},
         {"id": "dritte-kennung", "mailbox": "Gesendet", "source": raw.decode("utf-8")}], "more": False})
     assert zweit.abholen() == {"neu": 0, "weitere": False, "fehler": [], "bereits_vorhanden": 2, "ids": []}
-    assert abgeholt[0][1] == 6 and "abc123@unitask.example" in abgeholt[1][0]
+    assert abgeholt[0][1] == 2 and "abc123@unitask.example" in abgeholt[1][0]
     eingang = akte.posteingang()
     mail = [d for d in eingang if d["mime"] == "message/rfc822"][0]
     with closing(store.connect()) as db:
@@ -292,3 +300,9 @@ def test_mail(store):
     assert akte.posteingang() == []
     mi.markierung_setzen(2)
     assert mi.markierung() == 2 and mi.status()["uebernommen"] == 1
+    with closing(store.connect()) as db, db:  # Bestand mit alter Vorgabe Grau: einmalig auf Gelb
+        db.execute("UPDATE einstellung SET wert='6' WHERE schluessel='mail_markierung'")
+        db.execute("DELETE FROM einstellung WHERE schluessel='mail_markierung_gelb'")
+    assert mi.markierung() == 2
+    mi.markierung_setzen(6)
+    assert mi.markierung() == 6, "eine danach bewusst gewählte Farbe bleibt"
