@@ -215,6 +215,8 @@ Teil 2 (umgesetzt, Schemaversion 7):
   Einstellung Grau wird einmalig auf Gelb umgestellt (`mail_markierung_gelb`), danach gilt die Wahl in den Einstellungen.
 - 0.24.2: Schriftgrad des Brieftexts je Brief einstellbar (A− / A+ über der Vorschau, 8–12 pt in 0,5-pt-Schritten,
   Vorgabe 10,5 pt), gespeichert in `brief.schrift`; gilt für Brieftext, Betreff und Anschrift in Vorschau und Druck.
+- 0.25.0: Vorgang **Archivieren** (Knopf im Vorgang; setzt „Erledigt“ mit der bisherigen Abschlussprüfung) und Archiv mit
+  Umschalter „Dokumente | Vorgänge“: archivierte Vorgänge mit Öffnen und **Zurück in Vorgänge** (neuer Status wählbar).
 - 0.16: Scannen ohne Dialog. „Scannen“ scannt sofort mit dem zuletzt benutzten Scanner (`Daten/scanner.json`):
   Einzug wenn vorhanden, sonst Glas; beidseitig, wenn möglich; 300 dpi Farbe. Die Seiten werden mit PDFKit zu einem
   komprimierten PDF zusammengefügt (leere Rückseiten fallen weg) und landen im Posteingang bzw. Archiv. Nur ein kleines

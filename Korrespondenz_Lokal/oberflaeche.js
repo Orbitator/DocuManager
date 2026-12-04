@@ -539,7 +539,7 @@ function vAkte() {
   const head = `<div class="crumb"><a href="#vorgaenge">Vorgänge</a><span>/</span><span>${esc(a.bereich)}</span></div>
    <div class="head"><h1>${esc(a.titel)}</h1>${a.teilvorgaenge.length ? '' : statusPill(a.status)}<span style="flex:1"></span>
     <button class="btn sm" data-act="v-edit">Bearbeiten</button><button class="btn sm" data-act="teil-add">${I('plus')}Teilvorgang</button>
-    <button class="btn sm" data-act="f-add">${I('cal')}Frist</button><button class="btn sm" data-act="doc-add">${I('plus')}Dokument</button><button class="btn sm" data-act="export">Exportieren</button><button class="iconbtn" data-act="v-del" data-id="${a.id}" title="Vorgang löschen" aria-label="Vorgang löschen">${I('trash')}</button></div>
+    <button class="btn sm" data-act="f-add">${I('cal')}Frist</button><button class="btn sm" data-act="doc-add">${I('plus')}Dokument</button><button class="btn sm" data-act="export">Exportieren</button>${a.status === 'Erledigt' ? `<button class="btn sm" data-act="v-zurueck" data-id="${a.id}" title="Wieder in die Liste „Vorgänge“">${I('restore')}Zurück in Vorgänge</button>` : `<button class="btn sm" data-act="v-archiv" title="Aus der Liste „Vorgänge“ ins Archiv verschieben">${I('archive')}Archivieren</button>`}<button class="iconbtn" data-act="v-del" data-id="${a.id}" title="Vorgang löschen" aria-label="Vorgang löschen">${I('trash')}</button></div>
    ${a.schlagwoerter.length ? `<div class="refs" style="margin-top:8px">${a.schlagwoerter.map(t => `<span class="pill grey"># ${esc(t)}</span>`).join('')}</div>` : ''}
    <div class="refs">${a.referenzen.map(r => `<span class="chip"><em>${esc(r.bezeichnung)}</em> <span class="num">${esc(r.wert)}</span>${r.kontakt_id ? ` <em>· ${esc(kontaktName(r.kontakt_id))}</em>` : ''}</span>`).join('')}
     ${a.beteiligte.filter(b => !a.referenzen.some(r => r.kontakt_id === b.kontakt_id)).map(b => `<button class="chip" data-act="contact" data-id="${b.kontakt_id}">${esc(b.kurzname || b.name)}${b.rolle ? ` <em>· ${esc(b.rolle)}</em>` : ''}</button>`).join('')}
@@ -1200,7 +1200,21 @@ function vFristen() {
 }
 
 // ---------- Archiv ----------
+const archivUmschalter = () => `<span class="seg" role="group" aria-label="Archiv anzeigen" style="margin-top:10px"><button class="${S.aAnsicht === 'vorgaenge' ? '' : 'on'}" data-act="aansicht" data-id="dokumente">Dokumente</button><button class="${S.aAnsicht === 'vorgaenge' ? 'on' : ''}" data-act="aansicht" data-id="vorgaenge">Vorgänge (${D.cases.filter(c => c.status === 'Erledigt').length})</button></span>`;
+function vArchivVorgaenge() {  // archivierte (erledigte) Vorgänge, von hier zurück in die Liste „Vorgänge“
+  const q = S.aText.toLowerCase();
+  const liste = D.cases.filter(c => c.status === 'Erledigt' && (!q || [c.titel, c.bereich, c.beschreibung].join(' ').toLowerCase().includes(q)))
+    .sort((x, y) => zuletzt(y).localeCompare(zuletzt(x)));
+  return `<h1>Archiv</h1><p class="muted" style="margin:6px 0 0">Archivierte Vorgänge erscheinen nicht mehr unter „Vorgänge“. Mit „Zurück in Vorgänge“ holen Sie einen Vorgang samt Chronik und Dokumenten wieder in die Liste.</p>
+  ${archivUmschalter()}
+  <div style="margin:12px 0"><input class="inp" id="atext" type="search" placeholder="Im Archiv filtern" value="${esc(S.aText)}" style="max-width:260px" aria-label="Im Archiv filtern"></div>
+  ${liste.length ? `<div class="tbl-wrap"><table><thead><tr><th>Vorgang</th><th>Bereich</th><th>Dokumente</th><th>Zuletzt</th><th><span class="sr">Aktionen</span></th></tr></thead><tbody>
+    ${liste.map(c => `<tr><td><a href="#akte-${c.id}"><b>${esc(c.titel)}</b></a></td><td>${esc(c.bereich)}</td><td class="num">${c.dokumente || 0}</td><td class="num">${dt(zuletzt(c).slice(0, 10))}</td>
+      <td style="white-space:nowrap;text-align:right"><a class="btn sm ghost" href="#akte-${c.id}">Öffnen</a> <button class="btn sm" data-act="v-zurueck" data-id="${c.id}">${I('restore')}Zurück in Vorgänge</button></td></tr>`).join('')}
+    </tbody></table></div>` : '<p class="muted">Keine archivierten Vorgänge.</p>'}`;
+}
 function vArchiv() {
+  if (S.aAnsicht === 'vorgaenge') return vArchivVorgaenge();
   const q = S.aText.toLowerCase();
   const jahre = [...new Set(D.archiv.map(d => d.datum.slice(0, 4)))].sort().reverse();
   const bereiche = [...new Set(D.archiv.flatMap(d => d.bereiche || [d.bereich]))].sort(cmp);
@@ -1220,7 +1234,7 @@ function vArchiv() {
   const row = d => `<tr data-act="arch-edit" data-doc="${d.id}" title="Klicken zum Bearbeiten"><td><div class="docname"><button class="docico" data-act="view" data-doc="${d.id}" title="${TYP_NAME[TYP(d.mime)[0]]} ansehen" aria-label="${esc(d.titel)} ansehen">${typIcon(d.mime)}</button><div style="min-width:0"><b>${esc(d.titel)}</b><div class="muted" style="font-size:12.5px">${esc(d.dateiname)}</div></div></div></td><td class="num">${dt(d.datum)}<div class="muted" style="font-size:12px">${esc(typName(d))}</div></td><td>${esc(d.absender || '–')}${empfaengerVon(d) ? `<div class="muted" style="font-size:12.5px">an ${esc(empfaengerVon(d))}</div>` : ''}${(d.kontakte || []).length ? `<div class="muted" style="font-size:12.5px">+ ${esc(d.kontakte.map(k => k.name).join(', '))}</div>` : ''}</td><td>${esc(d.vorgang)}<div class="muted" style="font-size:12.5px">${esc((d.bereiche || [d.bereich]).join(', '))}</div></td><td class="num">${groesse(d.groesse)}</td>
     <td style="white-space:nowrap"><button class="iconbtn lg" data-act="arch-move" data-doc="${d.id}" data-v="${d.vorgang_id}" data-t="${esc(d.titel)}" title="Einem Vorgang zuordnen" aria-label="${esc(d.titel)} einem Vorgang zuordnen">${I('move')}</button><button class="iconbtn lg" data-act="arch-del" data-doc="${d.id}" data-v="${d.vorgang_id}" data-t="${esc(d.titel)}" title="Löschen" aria-label="${esc(d.titel)} löschen">${I('trash')}</button></td></tr>`;
   const thead = `<thead><tr>${sortTh('A','titel','Dokument')}${sortTh('A','datum','Datum')}${sortTh('A','absender','Absender')}${sortTh('A','vorgang','Vorgang')}${sortTh('A','groesse','Größe')}<th><span class="sr">Aktionen</span></th></tr></thead>`;
-  return `<h1>Archiv</h1><p class="muted" style="margin:6px 0 0">${D.archiv.length} archivierte Dokumente. Wird ein Vorgang erledigt, verschwindet er aus „Vorgänge“; seine Dokumente stehen hier. ${list.length !== D.archiv.length ? `${list.length} passen zu den Filtern.` : ''}</p>
+  return `<h1>Archiv</h1>${archivUmschalter()}<p class="muted" style="margin:6px 0 0">${D.archiv.length} archivierte Dokumente. Wird ein Vorgang erledigt, verschwindet er aus „Vorgänge“; seine Dokumente stehen hier. ${list.length !== D.archiv.length ? `${list.length} passen zu den Filtern.` : ''}</p>
 
   ${filterBlock([[{lbl: 'Gruppieren', act: 'agroup', aktiv: S.aGroup, opt: [['vorgang','Vorgang'],['bereich','Bereich'],['typ','Typ'],['absender','Absender'],['empfaenger','Empfänger'],['jahr','Jahr'],['keine','Keine']]},
       {lbl: 'Bereich', act: 'abereich', aktiv: S.aBereich, opt: ['alle', ...bereiche].map(b => [b, b === 'alle' ? 'Alle' : b])}],
@@ -1711,6 +1725,14 @@ document.addEventListener('click', async ev => {
       if (!val('m-kn').trim()) { $('#m-kn').focus(); return false; }
       closeModal(); await act(() => api('kontakte/' + k.id, {name: val('m-kn'), kurzname: val('m-kk'), typ: val('m-kt'), notiz: val('m-kno')}), 'Kontakt gespeichert.'); return false; }); break; }
   case 'chat-export': $('#chatinp').click(); break;
+  case 'aansicht': S.aAnsicht = el.dataset.id; await render(); break;
+  case 'v-archiv': S.aAnsicht = 'vorgaenge'; await statusSetzen(null, 'Erledigt'); break;
+  case 'v-zurueck': { const c = D.cases.find(x => x.id === id) || D.akte;
+    modal('Zurück in Vorgänge', `<p style="margin:0">„${esc(c.titel)}“ wieder in die Liste „Vorgänge“ holen. Seine Dokumente verlassen damit das Dokumentenarchiv.</p>
+      <label>Neuer Status<select id="m-zst">${ST_ORDER.filter(s => s !== 'Erledigt').map(s => `<option value="${esc(s)}" ${s === 'Offen' ? 'selected' : ''}>${esc(stLabel(s))}</option>`).join('')}</select></label>`, async () => {
+      const status = val('m-zst'); closeModal();
+      await act(() => api('akte/' + c.id, {status}), 'Der Vorgang steht wieder unter „Vorgänge“.'); return false; }, 'Zurückholen');
+    break; }
   case 'st-hoch': case 'st-runter': { const n = [...ST_ORDER], i = n.indexOf(el.dataset.s), j = i + (el.dataset.act === 'st-hoch' ? -1 : 1);
       if (j < 0 || j >= n.length) break; [n[i], n[j]] = [n[j], n[i]]; await act(() => api('statusliste', {statuses: n})); break; }
   case 'st-neu': modal('Status hinzufügen', '<label>Bezeichnung<input id="m-stn" maxlength="40" placeholder="z. B. Klage eingereicht"></label>', async () => {
