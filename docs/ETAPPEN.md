@@ -217,6 +217,11 @@ Teil 2 (umgesetzt, Schemaversion 7):
   Vorgabe 10,5 pt), gespeichert in `brief.schrift`; gilt für Brieftext, Betreff und Anschrift in Vorschau und Druck.
 - 0.25.0: Vorgang **Archivieren** (Knopf im Vorgang; setzt „Erledigt“ mit der bisherigen Abschlussprüfung) und Archiv mit
   Umschalter „Dokumente | Vorgänge“: archivierte Vorgänge mit Öffnen und **Zurück in Vorgänge** (neuer Status wählbar).
+- 0.26.0: **Gemini (Google)** als dritte Wahl unter „KI für Analyse und Texte“, direkt wie Claude: Analysieren & bewerten,
+  Antwort entwerfen, Überarbeiten, Fragen, Zitatprüfung. Dieselbe Anfrage wird ins Gemini-Format umgesetzt (`zu_gemini`,
+  `von_gemini`; Schema ohne additionalProperties) und die Antwort zurück; Kosten im kostenlosen Kontingent 0.
+  Schlüssel in `Daten/gemini_schluessel` (0600, nicht in der Sicherung), Modell wählbar (Liste über die Schnittstelle),
+  Vorgabe gemini-2.5-flash. Datenschutzhinweis zum kostenlosen Kontingent in den Einstellungen.
 - 0.16: Scannen ohne Dialog. „Scannen“ scannt sofort mit dem zuletzt benutzten Scanner (`Daten/scanner.json`):
   Einzug wenn vorhanden, sonst Glas; beidseitig, wenn möglich; 300 dpi Farbe. Die Seiten werden mit PDFKit zu einem
   komprimierten PDF zusammengefügt (leere Rückseiten fallen weg) und landen im Posteingang bzw. Archiv. Nur ein kleines

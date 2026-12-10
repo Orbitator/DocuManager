@@ -38,7 +38,7 @@ from mail_import import MailImport, migrate_5, test_mail
 
 ROOT = Path(__file__).resolve().parent
 PORT = 8765
-APP_VERSION = "DocuManager 0.25.0 · Vorgänge archivieren und zurückholen"
+APP_VERSION = "DocuManager 0.26.0 · Gemini als KI im Briefdialog"
 MAX_UPLOAD = 25 * 1024 * 1024
 MIN_MACOS = "14.0"
 SCHEMA_VERSION = 16
@@ -1212,6 +1212,11 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json({"ergebnisse": self.claude.verlauf(int(daten["vorgang_id"]), daten.get("dokument_id"), daten.get("aufgabe"))})
             elif match := re.fullmatch(r"/api/claude/ergebnisse/(\d+)/loeschen", path):
                 self.send_json(self.claude.ergebnis_loeschen(int(match[1])))
+            elif path == "/api/gemini":  # Schlüssel und/oder Modell speichern
+                daten = json.loads(self.read_body(4000))
+                self.send_json(self.claude.gemini_setzen(daten.get("schluessel"), daten.get("modell")))
+            elif path == "/api/gemini/modelle":
+                self.send_json({"modelle": self.claude.gemini_modelle()})
             elif path == "/api/ki/anbieter":
                 self.send_json(self.claude.anbieter_setzen(json.loads(self.read_body(4000)).get("anbieter")))
             elif path == "/api/chatgpt/uebernehmen":  # eingefügte Antwort aus ChatGPT

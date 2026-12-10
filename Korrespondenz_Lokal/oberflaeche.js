@@ -142,8 +142,9 @@ function briefSeiten(ziel, kopfHtml, flussHtml, zoom, schrift = 10.5) {
       ${seiten.length > 1 ? `<span class="bs-nr">Seite ${k + 1} von ${seiten.length}</span>` : ''}</div>`).join('') + '</div></div>';
   return seiten.length;
 }
-const kiChat = () => !!(D.claude && D.claude.anbieter === 'chatgpt');  // ChatGPT über Export statt Claude direkt
-const kiName = () => kiChat() ? 'ChatGPT' : 'Claude';
+const kiAnbieter = () => (D.claude && D.claude.anbieter) || 'claude';
+const kiChat = () => kiAnbieter() === 'chatgpt';  // ChatGPT über Export statt direkter Anbindung
+const kiName = () => ({chatgpt: 'ChatGPT', gemini: 'Gemini'})[kiAnbieter()] || 'Claude';
 const dringend = s => (s || '').includes('!');  // Status mit Ausrufezeichen gilt als dringend (Übersicht, Hervorhebung)
 const zuletzt = c => [c.zuletzt || '', c.angelegt_am || ''].map(x => x.replace(' ', 'T')).sort().pop();  // letzte Aktivität
 const statusPill = s => `<span class="pill ${ST_PILL[s] || ''}">${esc(stLabel(s))}</span>`;
@@ -953,7 +954,7 @@ async function compose(bezugId, editId, vorschlag) {
     }
     const k = ev.target.closest('[data-kib]'); if (!k || box.dataset.ki) return;
     if (!D.claude) D.claude = await api('claude');
-    if (!D.claude.eingerichtet) { toast('Claude ist noch nicht eingerichtet: Einstellungen → Claude (KI-Analyse).'); return; }
+    if (!D.claude.bereit) { toast(`${kiName()} ist noch nicht eingerichtet: Einstellungen → ${kiAnbieter() === 'gemini' ? 'Gemini (Google)' : 'Claude (KI-Analyse)'}.`); return; }
     const aufgabe = k.dataset.kib, knoepfe = box.querySelectorAll('[data-kib]'), alt = k.innerHTML;
     const bew = S.kiBewertung[bewKey];
     let option = '';
@@ -1282,8 +1283,15 @@ function vSettings() {
    <div class="panel stack"><h2>Zulässige Empfänger</h2><p style="margin:0">Für wen Post ankommt, z. B. Ihre Firma und Sie persönlich, ein Name pro Zeile. Die Erkennung ordnet jedes Schreiben dem Empfänger zu, der im Anschriftenfeld steht; im Archiv lässt sich danach gruppieren.</p>
     <textarea id="empflist" class="inp" rows="3" placeholder="Orbit Cross media e.K.&#10;Sven Muster">${esc((D.empfaenger || []).join('\n'))}</textarea><div><button class="btn" data-act="empf-save">Speichern</button></div></div>
    <div class="panel stack"><h2>KI für Analyse und Texte</h2>
-    <label class="radio"><input type="radio" name="kianbieter" value="claude" ${kiChat() ? '' : 'checked'}><span><b>Claude</b> – direkt in DocuManager (eigener Zugangsschlüssel, siehe unten). Analyse und Entwurf per Knopfdruck.</span></label>
-    <label class="radio"><input type="radio" name="kianbieter" value="chatgpt" ${kiChat() ? 'checked' : ''}><span><b>ChatGPT</b> – über Export: DocuManager erstellt je Vorgang ein ZIP mit Auftrag, Akte und Originalen. Sie laden es in ChatGPT hoch, arbeiten dort und fügen die Antwort wieder ein. Kein Schlüssel nötig, es gilt Ihr ChatGPT-Abo.</span></label></div>
+    <label class="radio"><input type="radio" name="kianbieter" value="claude" ${kiAnbieter() === 'claude' ? 'checked' : ''}><span><b>Claude</b> – direkt in DocuManager (eigener Zugangsschlüssel, siehe unten). Analyse und Entwurf per Knopfdruck.</span></label>
+    <label class="radio"><input type="radio" name="kianbieter" value="chatgpt" ${kiChat() ? 'checked' : ''}><span><b>ChatGPT</b> – über Export: DocuManager erstellt je Vorgang ein ZIP mit Auftrag, Akte und Originalen. Sie laden es in ChatGPT hoch, arbeiten dort und fügen die Antwort wieder ein. Kein Schlüssel nötig, es gilt Ihr ChatGPT-Abo.</span></label>
+    <label class="radio"><input type="radio" name="kianbieter" value="gemini" ${kiAnbieter() === 'gemini' ? 'checked' : ''}><span><b>Gemini</b> (Google) – direkt in DocuManager wie Claude, mit eigenem Schlüssel aus Google AI Studio; im kostenlosen Kontingent ohne Kosten (siehe Hinweis unten).</span></label></div>
+   <div class="panel stack"><h2>Gemini (Google)</h2>
+    ${D.claude && D.claude.gemini && D.claude.gemini.eingerichtet ? `<p style="margin:0">${I('check')} Eingerichtet · Schlüssel endet auf <code>…${esc(D.claude.gemini.endung)}</code></p><div style="display:flex;gap:8px"><button class="btn" data-act="gemini-key">Schlüssel ändern</button><button class="btn ghost" data-act="gemini-key-del">Entfernen</button></div>`
+      : `<p style="margin:0">Schlüssel aus <b>aistudio.google.com</b> → „Get API key“ (beginnt mit „AIza…“).</p><div style="display:flex;gap:8px;flex-wrap:wrap"><input id="geminikey" class="inp" type="password" autocomplete="off" placeholder="AIza…" style="flex:1;min-width:240px"><button class="btn" data-act="gemini-key-save">Speichern</button></div>`}
+    <div style="display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap"><label class="chk" style="flex-direction:column;align-items:flex-start;gap:4px">Modell<input id="geminimodell" class="inp" list="geminiliste" value="${esc(D.claude && D.claude.gemini ? D.claude.gemini.modell : '')}" style="width:260px"></label><datalist id="geminiliste"></datalist>
+     <button class="btn ghost" data-act="gemini-modelle">Verfügbare Modelle abrufen</button><button class="btn" data-act="gemini-modell-save">Modell speichern</button></div>
+    <p class="notice warn" style="margin:0;font-size:12.5px">${I('alert')}<span><b>Datenschutz beim kostenlosen Kontingent:</b> Google darf Eingaben und Antworten im kostenlosen Kontingent zur Verbesserung seiner Produkte verwenden; Mitarbeiter können sie lesen. Übertragen werden bei jeder Anfrage die Texte der Akte. Für vertrauliche Schreiben das kostenpflichtige Kontingent (Abrechnung in AI Studio aktivieren) oder Claude verwenden. Im kostenlosen Kontingent gelten Anfragen-Grenzen je Minute und Tag.</span></p></div>
    <div class="panel stack"><h2>Claude (KI-Analyse)</h2><p style="margin:0">Mit einem eigenen Zugangsschlüssel von Anthropic analysiert Claude Schreiben und entwirft Antworten – direkt im Vorgang über die Schaltfläche „Claude“. Den Schlüssel erstellen Sie unter <b>console.anthropic.com</b> → API Keys (Guthaben nötig; eine Analyse kostet meist wenige Cent).</p>
     ${D.claude && D.claude.eingerichtet ? `<p style="margin:0">${I('check')} Eingerichtet · Schlüssel endet auf <code>…${esc(D.claude.endung)}</code></p><div style="display:flex;gap:8px"><button class="btn" data-act="claude-key">Schlüssel ändern</button><button class="btn ghost" data-act="claude-key-del">Entfernen</button></div>`
       : `<div style="display:flex;gap:8px;flex-wrap:wrap"><input id="claudekey" class="inp" type="password" autocomplete="off" placeholder="sk-ant-…" style="flex:1;min-width:240px"><button class="btn" data-act="claude-key-save">Speichern</button></div>`}
@@ -1419,7 +1427,8 @@ function kontextHinweis(k) {  // zeigt, welche Teile der Akte Claude vorlagen
 async function claudeDialog(docId, entryId) {
   const a = D.akte;
   if (!D.claude) D.claude = await api('claude');
-  if (!D.claude.eingerichtet) {
+  if (kiAnbieter() === 'gemini' && !D.claude.bereit) { toast('Gemini ist noch nicht eingerichtet: Einstellungen → Gemini (Google), Schlüssel eintragen.'); return; }
+  if (!D.claude.bereit) {
     modal('Claude einrichten', `<p style="margin:0">Für die Analyse mit Claude brauchen Sie einen eigenen Zugangsschlüssel von Anthropic (console.anthropic.com → API Keys).</p>
       <label>Zugangsschlüssel<input id="m-ck" type="password" autocomplete="off" placeholder="sk-ant-…"></label>
       <p class="muted" style="margin:0;font-size:12.5px">Der Schlüssel bleibt auf diesem Mac. Übertragen wird nur, wenn Sie Claude etwas fragen.</p>`, async () => {
@@ -1440,7 +1449,7 @@ async function claudeDialog(docId, entryId) {
         brief: g.daten && g.daten.brieftext ? {betreff: g.daten.betreff, brieftext: g.daten.brieftext, hinweise: g.daten.hinweise} : null});
     }
   } catch (_) { /* ohne gespeicherten Verlauf weiter */ }
-  modal('Claude · ' + (d ? d.titel : a.titel), `<div class="claude">
+  modal(kiName() + ' · ' + (d ? d.titel : a.titel), `<div class="claude">
     <p class="muted" style="margin:0;font-size:12.5px">Grundlage: die ganze Akte „${esc(a.titel)}“ in zeitlicher Reihenfolge – alle Schreiben im Volltext, Ihre eigenen Briefe und Entwürfe, Notizen und Telefonate${d ? `; im Mittelpunkt „${esc(d.titel)}“` : ''}. Claude kann sich irren – Fristen und Beträge bitte am Original prüfen.</p>
     <div class="claude-akt">${CLAUDE_AKTIONEN.map(([k, l]) => `<button class="btn sm" data-ck="${k}">${l}</button>`).join('')}</div>
     <div class="claude-verlauf" id="ck-verlauf"><p class="muted" style="margin:auto;text-align:center">Wählen Sie oben eine Aufgabe oder stellen Sie unten eine eigene Frage.</p></div>
@@ -1454,7 +1463,7 @@ async function claudeDialog(docId, entryId) {
           <button class="btn sm ghost" data-ckn="kopie" data-i="${i}">Kopieren</button>
           ${NORM_RE.test(n.text) && !(NORM_RE.lastIndex = 0) ? `<button class="btn sm ghost" data-ckn="zitate" data-i="${i}">Zitate prüfen</button>` : ''}</div>
           <div class="ck-zit" data-zit="${i}" ${n.zitate ? '' : 'hidden'}>${n.zitate || ''}</div>${kontextHinweis(n.kontext)}</div>`).join('')
-      + (box.dataset.laeuft ? '<div class="ck-antwort muted"><span class="spin"></span> Claude denkt nach … (kann bis zu einer Minute dauern)</div>' : '');
+      + (box.dataset.laeuft ? '<div class="ck-antwort muted"><span class="spin"></span> ${kiName()} denkt nach … (kann bis zu einer Minute dauern)</div>' : '');
     feld.scrollTop = feld.scrollHeight;
   };
   if (verlauf.length) zeigen();
@@ -1865,6 +1874,12 @@ document.addEventListener('click', async ev => {
   case 'claude': (kiChat() ? chatgptDialog : claudeDialog)(el.dataset.doc ? +el.dataset.doc : null, el.dataset.entry ? +el.dataset.entry : null); break;
   case 'claude-key': D.claude.eingerichtet = false; await render(); $('#claudekey')?.focus(); break;
   case 'claude-key-save': await act(async () => { D.claude = await api('claude/schluessel', {schluessel: val('claudekey')}); }, 'Zugangsschlüssel gespeichert.'); break;
+  case 'gemini-key': D.claude.gemini.eingerichtet = false; await render(); $('#geminikey')?.focus(); break;
+  case 'gemini-key-save': await act(async () => { D.claude = await api('gemini', {schluessel: val('geminikey')}); }, 'Gemini-Schlüssel gespeichert.'); break;
+  case 'gemini-key-del': await act(async () => { D.claude = await api('gemini', {schluessel: ''}); }, 'Gemini-Schlüssel entfernt.'); break;
+  case 'gemini-modell-save': await act(async () => { D.claude = await api('gemini', {modell: val('geminimodell')}); }, 'Modell gespeichert.'); break;
+  case 'gemini-modelle': try { const r = await api('gemini/modelle', {}); $('#geminiliste').innerHTML = r.modelle.map(m => `<option value="${esc(m)}">`).join('');
+      toast(r.modelle.length ? `${r.modelle.length} Modelle verfügbar – im Feld „Modell“ auswählen.` : 'Keine Modelle gefunden.'); $('#geminimodell').focus(); } catch (e) { toast(e.message); } break;
   case 'claude-key-del': await act(async () => { D.claude = await api('claude/schluessel', {schluessel: ''}); }, 'Zugangsschlüssel entfernt.'); break;
   case 'eigene-save': await act(() => api('einstellungen', {eigene_angaben: val('eigene')}), 'Gespeichert.'); break;
   case 'hit': $('#results').hidden = true; S.v = +el.dataset.v; S.tab = 'chronik'; S.teil = 'all'; S.ktype = 'alle'; S.entry = null; location.hash = 'akte-' + el.dataset.v;
@@ -1880,7 +1895,7 @@ document.addEventListener('change', async ev => {
   const el = ev.target;
   if (el.dataset.change === 'v-status') await statusSetzen(null, el.value, render);
   if (el.dataset.change === 't-status') await statusSetzen(+el.dataset.id, el.value, render);
-  if (el.name === 'kianbieter') { await act(async () => { D.claude = await api('ki/anbieter', {anbieter: el.value}); }, el.value === 'chatgpt' ? 'ChatGPT über Export gewählt.' : 'Claude gewählt.'); return; }
+  if (el.name === 'kianbieter') { await act(async () => { D.claude = await api('ki/anbieter', {anbieter: el.value}); }, ({chatgpt: 'ChatGPT über Export gewählt.', gemini: 'Gemini gewählt.'})[el.value] || 'Claude gewählt.'); return; }
   if (el.id === 'claudestufe') await act(async () => { D.claude = await api('claude/stufe', {stufe: el.value}); }, 'Gespeichert.');
   if (el.id === 'mailflag') await act(() => api('mail/markierung', {markierung: +el.value}), 'Markierung gespeichert.');
   if (el.id === 'fileinp') { const files = [...el.files]; el.value = ''; await importFiles(files, el.dataset.ziel === 'archiv' ? 'archiv' : el.dataset.ziel ? +el.dataset.ziel : null); }

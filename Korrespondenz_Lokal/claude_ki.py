@@ -160,6 +160,52 @@ _FRIST = re.compile(r"(?:bis zum|bis spätestens|spätestens bis|binnen|innerhal
                     r"(?:\d{1,2}\.\d{1,2}\.\d{2,4}|(?:\d{1,2}\.\s?[A-Za-zä]+\s\d{4})|[^.\n]{3,50})", re.I)
 
 
+
+# --- Gemini (Google AI Studio) als zweite direkte KI ---------------------------------------------------------
+GEMINI_API = "https://generativelanguage.googleapis.com/v1beta"
+GEMINI_STANDARD = "gemini-2.5-flash"  # im kostenlosen Kontingent verfügbar; in den Einstellungen änderbar
+GEMINI_STOP = {"STOP": "end_turn", "MAX_TOKENS": "max_tokens", "SAFETY": "refusal", "RECITATION": "refusal",
+               "BLOCKLIST": "refusal", "PROHIBITED_CONTENT": "refusal", "SPII": "refusal"}
+
+
+def _schema_gemini(schema):
+    """JSON-Schema auf die von Gemini verstandene Teilmenge bringen (ohne additionalProperties)."""
+    if isinstance(schema, dict):
+        return {k: _schema_gemini(v) for k, v in schema.items() if k != "additionalProperties"}
+    if isinstance(schema, list):
+        return [_schema_gemini(v) for v in schema]
+    return schema
+
+
+def zu_gemini(anfrage):
+    """Dieselbe Anfrage, die Claude bekommt, im Format der Gemini-Schnittstelle."""
+    system = anfrage.get("system") or ""
+    if isinstance(system, list):
+        system = "\n\n".join(b.get("text", "") for b in system)
+    inhalt = [{"role": "model" if n["role"] == "assistant" else "user", "parts": [{"text": n["content"]}]}
+              for n in anfrage["messages"]]
+    konfig = {"maxOutputTokens": anfrage.get("max_tokens", 16000)}
+    form = (anfrage.get("output_config") or {}).get("format")
+    if form and form.get("type") == "json_schema":
+        konfig.update(responseMimeType="application/json", responseSchema=_schema_gemini(form["schema"]))
+    return {"systemInstruction": {"parts": [{"text": system}]}, "contents": inhalt, "generationConfig": konfig}
+
+
+def von_gemini(antwort):
+    """Gemini-Antwort in die Form, mit der der übrige Code arbeitet (wie bei Claude)."""
+    if (antwort.get("promptFeedback") or {}).get("blockReason"):
+        return {"stop_reason": "refusal", "content": [], "usage": {}}
+    kandidat = (antwort.get("candidates") or [{}])[0]
+    teile = (kandidat.get("content") or {}).get("parts") or []
+    text = "".join(t.get("text", "") for t in teile if not t.get("thought"))
+    u = antwort.get("usageMetadata") or {}
+    gelesen = u.get("cachedContentTokenCount", 0)
+    return {"stop_reason": GEMINI_STOP.get(kandidat.get("finishReason"), "end_turn"),
+            "content": [{"type": "text", "text": text}],
+            "usage": {"input_tokens": max(0, u.get("promptTokenCount", 0) - gelesen), "cache_read_input_tokens": gelesen,
+                      "output_tokens": u.get("candidatesTokenCount", 0) + u.get("thoughtsTokenCount", 0)}}
+
+
 def kosten(nutzung, stufe):
     """Kosten einer Anfrage in $ aus der Token-Abrechnung (Schreiben in den Zwischenspeicher je nach Dauer)."""
     ein, aus, lesen, schreiben5, schreiben60 = stufe["preise"]
@@ -194,6 +240,7 @@ class ClaudeKI:
         self.store = store
         self.akte = akte
         self.senden = senden or self._http  # im Selbsttest ersetzt
+        self.gemini_senden = self._gemini_senden
         self._letzte = {}  # letzte Antwort-ID je Vorgang, für die Zwischenspeicher-Diagnose
 
     # --- Zugangsschlüssel ----------------------------------------------------------------
@@ -233,16 +280,104 @@ class ClaudeKI:
     def status(self):
         s = self.schluessel()
         return {"eingerichtet": bool(s), "endung": s[-4:] if s else None, "stufe": self.stufe(),
-                "stufen": {k: v["name"] for k, v in STUFEN.items()}, "anbieter": self.anbieter()}
+                "stufen": {k: v["name"] for k, v in STUFEN.items()}, "anbieter": self.anbieter(),
+                "gemini": {"eingerichtet": bool(self.gemini_schluessel()), "endung": (self.gemini_schluessel() or "")[-4:] or None,
+                           "modell": self.gemini_modell()},
+                "bereit": bool(self.gemini_schluessel() if self.anbieter() == "gemini" else s)}
+
+    # --- Gemini: Schlüssel (Datei wie bei Claude, nicht in der Sicherung) und Modell ------------------------
+    @property
+    def _gemini_datei(self):
+        return self.store.data / "gemini_schluessel"
+
+    def gemini_schluessel(self):
+        try:
+            return self._gemini_datei.read_text(encoding="utf-8").strip() or None
+        except OSError:
+            return None
+
+    def gemini_modell(self):
+        with closing(self.store.connect()) as db:
+            row = db.execute("SELECT wert FROM einstellung WHERE schluessel='gemini_modell'").fetchone()
+        return row[0] if row and row[0] else GEMINI_STANDARD
+
+    def gemini_setzen(self, schluessel=None, modell=None):
+        if schluessel is not None:
+            schluessel = schluessel.strip()
+            if not schluessel:
+                self._gemini_datei.unlink(missing_ok=True)
+            elif len(schluessel) > 200 or any(c.isspace() for c in schluessel) or not schluessel.startswith("AI"):
+                raise ValueError("Das sieht nicht wie ein Gemini-Schlüssel aus (beginnt mit „AI…“, aus Google AI Studio).")
+            else:
+                self._gemini_datei.write_text(schluessel, encoding="utf-8")
+                os.chmod(self._gemini_datei, 0o600)
+        if modell is not None:
+            modell = modell.strip().removeprefix("models/")
+            if not re.fullmatch(r"[a-z0-9][a-z0-9.\-]{2,60}", modell):
+                raise ValueError("Ungültiger Modellname.")
+            with closing(self.store.connect()) as db, db:
+                db.execute("INSERT OR REPLACE INTO einstellung(schluessel,wert) VALUES('gemini_modell',?)", (modell,))
+        return self.status()
+
+    def gemini_modelle(self):
+        """Modelle, die mit dem Schlüssel Texte erzeugen können (zur Auswahl in den Einstellungen)."""
+        schluessel = self.gemini_schluessel()
+        if not schluessel:
+            raise ValueError("Bitte zuerst den Gemini-Schlüssel speichern.")
+        daten = self._gemini_http("GET", f"{GEMINI_API}/models?pageSize=200", None, schluessel)
+        return sorted(m["name"].removeprefix("models/") for m in daten.get("models", [])
+                      if "generateContent" in m.get("supportedGenerationMethods", []) and "gemini" in m.get("name", ""))
+
+    def _aktiv(self):
+        """Schlüssel und Stufe der gewählten direkten KI (Claude oder Gemini)."""
+        if self.anbieter() == "gemini":
+            schluessel = self.gemini_schluessel()
+            if not schluessel:
+                raise ValueError("Gemini ist noch nicht eingerichtet: Schlüssel unter Einstellungen → Gemini eintragen.")
+            return schluessel, {"modell": self.gemini_modell(), "name": "Gemini", "preise": (0, 0, 0, 0, 0)}
+        schluessel = self.schluessel()
+        if not schluessel:
+            raise ValueError("Claude ist noch nicht eingerichtet: Zugangsschlüssel unter Einstellungen → Claude eintragen.")
+        return schluessel, STUFEN[self.stufe()]
+
+    def _schicken(self, anfrage, schluessel, stufe):
+        if stufe["name"] != "Gemini":
+            return self.senden(anfrage, schluessel)
+        antwort = self.gemini_senden(stufe["modell"], zu_gemini(anfrage), schluessel)
+        return von_gemini(antwort)
+
+    def _gemini_http(self, methode, url, daten, schluessel):
+        req = urllib.request.Request(url, data=json.dumps(daten).encode("utf-8") if daten is not None else None, method=methode,
+                                     headers={"Content-Type": "application/json", "x-goog-api-key": schluessel})
+        try:
+            with urllib.request.urlopen(req, timeout=600) as res:
+                return json.loads(res.read().decode("utf-8"))
+        except urllib.error.HTTPError as fehler:
+            try:
+                meldung = json.loads(fehler.read().decode("utf-8")).get("error", {}).get("message", "")
+            except (ValueError, OSError):
+                meldung = ""
+            if fehler.code == 400 and "API key not valid" in meldung:
+                raise ValueError("Der Gemini-Schlüssel ist ungültig. Bitte in Google AI Studio prüfen und neu eintragen.") from None
+            grund = {400: f"Gemini lehnt die Anfrage ab: {meldung[:250]}", 403: "Der Gemini-Schlüssel ist ungültig oder nicht freigeschaltet.",
+                     404: "Dieses Gemini-Modell gibt es nicht (mehr). Bitte unter Einstellungen → Gemini ein Modell wählen.",
+                     429: "Das kostenlose Gemini-Kontingent ist für den Moment aufgebraucht – bitte in einer Minute (oder morgen) erneut versuchen.",
+                     503: "Gemini ist gerade überlastet – bitte gleich erneut versuchen."}.get(fehler.code)
+            raise ValueError(grund or f"Gemini meldet einen Fehler ({fehler.code}): {meldung[:300]}") from None
+        except (urllib.error.URLError, TimeoutError) as fehler:
+            raise ValueError(f"Gemini ist nicht erreichbar (Internetverbindung?): {getattr(fehler, 'reason', fehler)}") from None
+
+    def _gemini_senden(self, modell, anfrage, schluessel):
+        return self._gemini_http("POST", f"{GEMINI_API}/models/{modell}:generateContent", anfrage, schluessel)
 
     # --- Wahl der KI: Claude direkt oder ChatGPT über Export/Einfügen ------------------------
     def anbieter(self):
         with closing(self.store.connect()) as db:
             row = db.execute("SELECT wert FROM einstellung WHERE schluessel='ki_anbieter'").fetchone()
-        return row[0] if row and row[0] in ("claude", "chatgpt") else "claude"
+        return row[0] if row and row[0] in ("claude", "chatgpt", "gemini") else "claude"
 
     def anbieter_setzen(self, anbieter):
-        if anbieter not in ("claude", "chatgpt"):
+        if anbieter not in ("claude", "chatgpt", "gemini"):
             raise ValueError("Unbekannter Anbieter.")
         with closing(self.store.connect()) as db, db:
             db.execute("INSERT OR REPLACE INTO einstellung(schluessel,wert) VALUES('ki_anbieter',?)", (anbieter,))
@@ -355,9 +490,7 @@ class ClaudeKI:
                bewertung="", option="", gespraech=None, frage=""):
         """verlauf: Liste von {rolle: "user"|"assistant", text}. Die letzte Nachricht ist die neue Frage
         (bei aufgabe != "frage" wird sie aus AUFGABEN ergänzt)."""
-        schluessel = self.schluessel()
-        if not schluessel:
-            raise ValueError("Claude ist noch nicht eingerichtet: Zugangsschlüssel unter Einstellungen → Claude eintragen.")
+        schluessel, stufe = self._aktiv()
         if aufgabe not in ("frage", *AUFGABEN):
             raise ValueError("Unbekannte Aufgabe.")
         if not isinstance(verlauf, list) or len(verlauf) > 40:
@@ -387,7 +520,6 @@ class ClaudeKI:
             raise ValueError("Bitte eine Frage stellen.")
         # Der wechselnde Stand (Status, Fristen, gewähltes Schreiben) steht in der Frage, hinter dem Zwischenspeicher
         nachrichten[-1] = {"role": "user", "content": f"<stand>\n{stand}\n</stand>\n\n{nachrichten[-1]['content']}"}
-        stufe = STUFEN[self.stufe()]
         anfrage = {
             "model": stufe["modell"],
             "max_tokens": 16000,
@@ -402,20 +534,20 @@ class ClaudeKI:
             "messages": nachrichten,
             "output_config": {"effort": AUFWAND.get(aufgabe, "medium")},
         }
-        if stufe["modell"] != "claude-haiku-5-5":  # für Haiku gibt es kein Ersatzmodell bei Ablehnung
+        if stufe["modell"].startswith("claude") and stufe["modell"] != "claude-haiku-5-5":  # Haiku: kein Ersatzmodell
             anfrage["fallbacks"] = "default"
         if aufgabe in BRIEF_AUFGABEN:
             anfrage["output_config"]["format"] = {"type": "json_schema", "schema": BRIEF_SCHEMA}
         elif aufgabe == "bewerten":
             anfrage["output_config"]["format"] = {"type": "json_schema", "schema": BEWERTUNG_SCHEMA}
         vorige = self._letzte.get(vorgang_id)
-        if vorige:  # Zwischenspeicher-Diagnose: nennt, falls die Akte nicht aus dem Speicher kam, die Ursache
+        if vorige and stufe["name"] != "Gemini":  # Zwischenspeicher-Diagnose: nennt, falls die Akte nicht aus dem Speicher kam, die Ursache
             anfrage["diagnostics"] = {"previous_message_id": vorige}
-        antwort = self.senden(anfrage, schluessel)
+        antwort = self._schicken(anfrage, schluessel, stufe)
         if antwort.get("id"):
             self._letzte[vorgang_id] = antwort["id"]
         if antwort.get("stop_reason") == "refusal":
-            raise ValueError("Claude hat diese Anfrage abgelehnt. Bitte anders formulieren.")
+            raise ValueError(f"{stufe['name'] if stufe['name'] == 'Gemini' else 'Claude'} hat diese Anfrage abgelehnt. Bitte anders formulieren.")
         text = "".join(b.get("text", "") for b in antwort.get("content", []) if b.get("type") == "text").strip()
         if antwort.get("stop_reason") == "max_tokens":
             text += "\n\n[Antwort wurde wegen der Länge abgeschnitten.]"
@@ -485,9 +617,7 @@ class ClaudeKI:
     def zitate_pruefen(self, text, gesetze, ergebnis_id=None):
         """Gegenprüfung: Stimmen die zitierten Vorschriften mit ihrem amtlichen Wortlaut überein? Geschickt wird nur
         der geprüfte Text und der Wortlaut der zitierten Vorschriften, nicht die Akte – daher günstig."""
-        schluessel = self.schluessel()
-        if not schluessel:
-            raise ValueError("Claude ist noch nicht eingerichtet: Zugangsschlüssel unter Einstellungen → Claude eintragen.")
+        schluessel, stufe = self._aktiv()
         normen = gesetze.fuer_text(text)
         if not normen:
             raise ValueError("Im Text sind keine Vorschriften aus Bundesgesetzen zitiert.")
@@ -496,7 +626,6 @@ class ClaudeKI:
             return {"vorschriften": normen, "pruefungen": [], "kontext": {}}
         wortlaut = "\n\n".join(f"<vorschrift name=\"{n['norm']} {n['gesetz']}\" titel=\"{n.get('titel', '')}\">\n"
                                 + "\n".join(n["absaetze"]) + "\n</vorschrift>" for n in belegt)
-        stufe = STUFEN[self.stufe()]
         anfrage = {
             "model": stufe["modell"], "max_tokens": 8000,
             "system": "Du prüfst juristische Texte auf korrekte Gesetzeszitate. Antworte auf Deutsch, knapp und genau.",
@@ -508,9 +637,9 @@ class ClaudeKI:
                           f"<text>\n{str(text)[:30000]}\n</text>\n\n{wortlaut}"}],
             "output_config": {"effort": "low", "format": {"type": "json_schema", "schema": PRUEF_SCHEMA}},
         }
-        if stufe["modell"] != "claude-haiku-5-5":
+        if stufe["modell"].startswith("claude") and stufe["modell"] != "claude-haiku-5-5":
             anfrage["fallbacks"] = "default"
-        antwort = self.senden(anfrage, schluessel)
+        antwort = self._schicken(anfrage, schluessel, stufe)
         if antwort.get("stop_reason") == "refusal":
             raise ValueError("Claude hat die Prüfung abgelehnt.")
         roh = "".join(b.get("text", "") for b in antwort.get("content", []) if b.get("type") == "text")
@@ -701,6 +830,43 @@ def test_claude(store):
     r = ki.uebernehmen(v, d, "bewerten", "Die Forderung ist unbegründet, weil …")
     assert r["aufgabe"] == "bewerten" and ki.verlauf(v, d, "bewerten")[0]["stufe"] == "ChatGPT"
     ki.anbieter_setzen("claude")
+    # Gemini: gleiche Anfrage, umgesetzt ins Gemini-Format; Antwort zurück in die gemeinsame Form
+    try:
+        ki.gemini_setzen("falsch")
+        raise AssertionError("unplausibler Gemini-Schlüssel")
+    except ValueError:
+        pass
+    ki.gemini_setzen("AIzaTest1234", "gemini-test-1")
+    ki.anbieter_setzen("gemini")
+    assert ki.status()["bereit"] and ki.status()["gemini"]["modell"] == "gemini-test-1"
+    an_gemini = []
+
+    def gemini_falsch(modell, anfrage, schluessel):
+        an_gemini.append((modell, anfrage, schluessel))
+        frage = anfrage["contents"][-1]["parts"][0]["text"].split("</stand>\n\n", 1)[-1]
+        text = json.dumps({"betreff": "Widerspruch", "brieftext": "Sehr geehrte Damen und Herren,\n\n**nein**.", "hinweise": ""}) \
+            if frage.startswith("Entwirf") else "Zusammenfassung von Gemini."
+        return {"candidates": [{"content": {"parts": [{"text": "…", "thought": True}, {"text": text}]}, "finishReason": "STOP"}],
+                "usageMetadata": {"promptTokenCount": 1000, "cachedContentTokenCount": 800, "candidatesTokenCount": 50, "thoughtsTokenCount": 20}}
+    ki.gemini_senden = gemini_falsch
+    vorher = len(gesendet)
+    r = ki.fragen(v, d, [], "zusammenfassen")
+    modell, g_anfrage, g_schluessel = an_gemini[-1]
+    assert len(gesendet) == vorher, "bei Gemini darf nichts an Claude gehen"
+    assert modell == "gemini-test-1" and g_schluessel == "AIzaTest1234" and r["text"] == "Zusammenfassung von Gemini."
+    assert "UNTERLAGEN" in g_anfrage["systemInstruction"]["parts"][0]["text"] and g_anfrage["contents"][-1]["role"] == "user"
+    assert r["kontext"]["stufe"] == "Gemini" and r["kontext"]["kosten_usd"] == 0 and r["kontext"]["token"]["gelesen"] == 800
+    r = ki.fragen(v, d, [], "antwort")
+    schema = an_gemini[-1][1]["generationConfig"]["responseSchema"]
+    assert "additionalProperties" not in json.dumps(schema) and r["brieftext"].endswith("**nein**.")
+    ki.gemini_senden = lambda m, a, s: {"candidates": [{"finishReason": "SAFETY"}]}
+    try:
+        ki.fragen(v, d, [], "zusammenfassen")
+        raise AssertionError("Gemini-Sperre muss gemeldet werden")
+    except ValueError as fehler:
+        assert "Gemini" in str(fehler)
+    ki.anbieter_setzen("claude")
+    ki.gemini_setzen("")
     # Erinnerung: Wiedervorlage zum Brief mit Erinnerungsdatum, Hinweis auf späteren Eingang
     import time
     brief = akte.eintrag_anlegen(v, {"art": "entwurf", "titel": "Aufforderung", "datum": "2026-11-24", "text": "Antwort binnen 10 Tagen."})

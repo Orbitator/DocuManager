@@ -51,7 +51,9 @@ Die bisherigen Schnittstellen (`/api/cases`, Dokumente, Scan, Chat) bleiben unve
 | POST `/api/claude/verlauf` | `vorgang_id`, optional `dokument_id`, `aufgabe` → `ergebnisse` (neueste zuerst; `frage`, `antwort`, `daten`, `kontext`, `zitate`, `erstellt_am`) |
 | POST `/api/claude/ergebnisse/{id}/loeschen` | gespeichertes Ergebnis entfernen |
 | GET/POST `/api/statusliste` | `statuses` (Reihenfolge), optional `umbenennen` {alt: neu}; feste Werte bleiben |
-| POST `/api/ki/anbieter` | `anbieter` (claude, chatgpt) |
+| POST `/api/ki/anbieter` | `anbieter` (claude, chatgpt, gemini) |
+| POST `/api/gemini` | `schluessel` (leer = entfernen) und/oder `modell` |
+| POST `/api/gemini/modelle` | verfügbare Gemini-Modelle für den Schlüssel |
 | GET `/api/akte/{id}/chatgpt.zip` | `dokument_id`, `aufgabe`, `vorgabe`, `bewertung_id` → ZIP mit Auftrag, Akte.md, Originalen |
 | POST `/api/akte/{id}/chatgpt/auftrag` | dieselben Angaben → `auftrag` (Text zum Einfügen) |
 | POST `/api/chatgpt/uebernehmen` | `vorgang_id`, `dokument_id`, `aufgabe`, `text`, `frage` → Brief erkannt (`betreff`, `brieftext`, `hinweise`) oder Analyse gespeichert |
