@@ -222,6 +222,10 @@ Teil 2 (umgesetzt, Schemaversion 7):
   `von_gemini`; Schema ohne additionalProperties) und die Antwort zurück; Kosten im kostenlosen Kontingent 0.
   Schlüssel in `Daten/gemini_schluessel` (0600, nicht in der Sicherung), Modell wählbar (Liste über die Schnittstelle),
   Vorgabe gemini-2.5-flash. Datenschutzhinweis zum kostenlosen Kontingent in den Einstellungen.
+- 0.26.1: Gemini-Schlüssel im neueren Format „AQ.…“ werden angenommen. Vorgabemodell `gemini-flash-latest`; ist das
+  gewählte Modell nicht verfügbar (404, z. B. gemini-2.5-flash für neue Konten) oder überlastet (503), weicht DocuManager
+  der Reihe nach auf `GEMINI_ERSATZ` aus und vermerkt das im Protokoll. Mit echtem Schlüssel geprüft: Brief- und
+  Bewertungsschema liefern gültiges JSON.
 - 0.16: Scannen ohne Dialog. „Scannen“ scannt sofort mit dem zuletzt benutzten Scanner (`Daten/scanner.json`):
   Einzug wenn vorhanden, sonst Glas; beidseitig, wenn möglich; 300 dpi Farbe. Die Seiten werden mit PDFKit zu einem
   komprimierten PDF zusammengefügt (leere Rückseiten fallen weg) und landen im Posteingang bzw. Archiv. Nur ein kleines

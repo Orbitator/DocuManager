@@ -163,7 +163,15 @@ _FRIST = re.compile(r"(?:bis zum|bis spätestens|spätestens bis|binnen|innerhal
 
 # --- Gemini (Google AI Studio) als zweite direkte KI ---------------------------------------------------------
 GEMINI_API = "https://generativelanguage.googleapis.com/v1beta"
-GEMINI_STANDARD = "gemini-2.5-flash"  # im kostenlosen Kontingent verfügbar; in den Einstellungen änderbar
+GEMINI_STANDARD = "gemini-flash-latest"  # wandert mit dem jeweils aktuellen Flash-Modell mit; in den Einstellungen änderbar
+# Ausweichmodelle, falls das gewählte nicht (mehr) verfügbar oder gerade überlastet ist
+GEMINI_ERSATZ = ("gemini-flash-latest", "gemini-3-flash-preview", "gemini-flash-lite-latest")
+
+
+class GeminiFehler(ValueError):
+    def __init__(self, text, code=None):
+        super().__init__(text)
+        self.code = code
 GEMINI_STOP = {"STOP": "end_turn", "MAX_TOKENS": "max_tokens", "SAFETY": "refusal", "RECITATION": "refusal",
                "BLOCKLIST": "refusal", "PROHIBITED_CONTENT": "refusal", "SPII": "refusal"}
 
@@ -306,8 +314,8 @@ class ClaudeKI:
             schluessel = schluessel.strip()
             if not schluessel:
                 self._gemini_datei.unlink(missing_ok=True)
-            elif len(schluessel) > 200 or any(c.isspace() for c in schluessel) or not schluessel.startswith("AI"):
-                raise ValueError("Das sieht nicht wie ein Gemini-Schlüssel aus (beginnt mit „AI…“, aus Google AI Studio).")
+            elif not re.fullmatch(r"[A-Za-z0-9._\-]{20,200}", schluessel):  # Formate „AIza…“ und neuere „AQ.…“
+                raise ValueError("Das sieht nicht wie ein Gemini-Schlüssel aus (aus Google AI Studio kopieren, ohne Leerzeichen).")
             else:
                 self._gemini_datei.write_text(schluessel, encoding="utf-8")
                 os.chmod(self._gemini_datei, 0o600)
@@ -344,7 +352,11 @@ class ClaudeKI:
         if stufe["name"] != "Gemini":
             return self.senden(anfrage, schluessel)
         antwort = self.gemini_senden(stufe["modell"], zu_gemini(anfrage), schluessel)
-        return von_gemini(antwort)
+        ergebnis = von_gemini(antwort)
+        if antwort.get("_modell") and antwort["_modell"] != stufe["modell"]:
+            stufe["name"] = "Gemini"  # Name bleibt; das tatsächlich genutzte Modell steht im Protokoll
+            logging.getLogger("korrespondenz").info("Gemini: %s nicht verfügbar, genutzt: %s", stufe["modell"], antwort["_modell"])
+        return ergebnis
 
     def _gemini_http(self, methode, url, daten, schluessel):
         req = urllib.request.Request(url, data=json.dumps(daten).encode("utf-8") if daten is not None else None, method=methode,
@@ -358,17 +370,28 @@ class ClaudeKI:
             except (ValueError, OSError):
                 meldung = ""
             if fehler.code == 400 and "API key not valid" in meldung:
-                raise ValueError("Der Gemini-Schlüssel ist ungültig. Bitte in Google AI Studio prüfen und neu eintragen.") from None
+                raise GeminiFehler("Der Gemini-Schlüssel ist ungültig. Bitte in Google AI Studio prüfen und neu eintragen.", 400) from None
             grund = {400: f"Gemini lehnt die Anfrage ab: {meldung[:250]}", 403: "Der Gemini-Schlüssel ist ungültig oder nicht freigeschaltet.",
-                     404: "Dieses Gemini-Modell gibt es nicht (mehr). Bitte unter Einstellungen → Gemini ein Modell wählen.",
+                     404: f"Dieses Gemini-Modell ist nicht verfügbar. Google meldet: {meldung[:200]}",
                      429: "Das kostenlose Gemini-Kontingent ist für den Moment aufgebraucht – bitte in einer Minute (oder morgen) erneut versuchen.",
                      503: "Gemini ist gerade überlastet – bitte gleich erneut versuchen."}.get(fehler.code)
-            raise ValueError(grund or f"Gemini meldet einen Fehler ({fehler.code}): {meldung[:300]}") from None
+            raise GeminiFehler(grund or f"Gemini meldet einen Fehler ({fehler.code}): {meldung[:300]}", fehler.code) from None
         except (urllib.error.URLError, TimeoutError) as fehler:
             raise ValueError(f"Gemini ist nicht erreichbar (Internetverbindung?): {getattr(fehler, 'reason', fehler)}") from None
 
     def _gemini_senden(self, modell, anfrage, schluessel):
-        return self._gemini_http("POST", f"{GEMINI_API}/models/{modell}:generateContent", anfrage, schluessel)
+        """Gewähltes Modell; ist es nicht verfügbar (404) oder überlastet (503), der Reihe nach die Ausweichmodelle."""
+        letzter = None
+        for m in [modell] + [x for x in GEMINI_ERSATZ if x != modell]:
+            try:
+                antwort = self._gemini_http("POST", f"{GEMINI_API}/models/{m}:generateContent", anfrage, schluessel)
+                antwort["_modell"] = m
+                return antwort
+            except GeminiFehler as fehler:
+                if fehler.code not in (404, 503):
+                    raise
+                letzter = fehler
+        raise letzter
 
     # --- Wahl der KI: Claude direkt oder ChatGPT über Export/Einfügen ------------------------
     def anbieter(self):
@@ -832,11 +855,12 @@ def test_claude(store):
     ki.anbieter_setzen("claude")
     # Gemini: gleiche Anfrage, umgesetzt ins Gemini-Format; Antwort zurück in die gemeinsame Form
     try:
-        ki.gemini_setzen("falsch")
+        ki.gemini_setzen("falsch mit Leerzeichen")
         raise AssertionError("unplausibler Gemini-Schlüssel")
     except ValueError:
         pass
-    ki.gemini_setzen("AIzaTest1234", "gemini-test-1")
+    assert ki.gemini_setzen("AQ.Ab8Test_neues-Format.1234")["gemini"]["endung"] == "1234"  # neueres Schlüsselformat
+    ki.gemini_setzen("AIzaTest1234567890abcdef", "gemini-test-1")
     ki.anbieter_setzen("gemini")
     assert ki.status()["bereit"] and ki.status()["gemini"]["modell"] == "gemini-test-1"
     an_gemini = []
@@ -853,7 +877,7 @@ def test_claude(store):
     r = ki.fragen(v, d, [], "zusammenfassen")
     modell, g_anfrage, g_schluessel = an_gemini[-1]
     assert len(gesendet) == vorher, "bei Gemini darf nichts an Claude gehen"
-    assert modell == "gemini-test-1" and g_schluessel == "AIzaTest1234" and r["text"] == "Zusammenfassung von Gemini."
+    assert modell == "gemini-test-1" and g_schluessel == "AIzaTest1234567890abcdef" and r["text"] == "Zusammenfassung von Gemini."
     assert "UNTERLAGEN" in g_anfrage["systemInstruction"]["parts"][0]["text"] and g_anfrage["contents"][-1]["role"] == "user"
     assert r["kontext"]["stufe"] == "Gemini" and r["kontext"]["kosten_usd"] == 0 and r["kontext"]["token"]["gelesen"] == 800
     r = ki.fragen(v, d, [], "antwort")
@@ -865,6 +889,16 @@ def test_claude(store):
         raise AssertionError("Gemini-Sperre muss gemeldet werden")
     except ValueError as fehler:
         assert "Gemini" in str(fehler)
+    # Ausweichen: gewähltes Modell nicht verfügbar (404) → nächstes Modell
+    versuche = []
+
+    def http_falsch(methode, url, daten, schluessel):
+        versuche.append(url.rsplit("/", 1)[-1])
+        if "gemini-alt" in url:
+            raise GeminiFehler("nicht verfügbar", 404)
+        return {"candidates": [{"content": {"parts": [{"text": "ok"}]}, "finishReason": "STOP"}]}
+    ki._gemini_http = http_falsch
+    assert ki._gemini_senden("gemini-alt", {}, "k")["_modell"] == GEMINI_ERSATZ[0] and len(versuche) == 2
     ki.anbieter_setzen("claude")
     ki.gemini_setzen("")
     # Erinnerung: Wiedervorlage zum Brief mit Erinnerungsdatum, Hinweis auf späteren Eingang
