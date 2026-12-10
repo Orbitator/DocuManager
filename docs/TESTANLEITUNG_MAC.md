@@ -215,6 +215,13 @@ Erst wenn Schritt 2 bis 4 funktionieren. Die bisherige Anwendung vorher beenden.
 5. In ChatGPT um den Brief bitten. Die Antwort einfügen. Erwartet: Der Briefdialog öffnet sich mit Betreff und Text.
 6. Bitte melden, falls ChatGPT das ZIP nicht öffnen kann (dann Akte.md und die PDFs einzeln hochladen).
 
+## 17. Brief per E-Mail (ab 0.27)
+
+1. Brief verfassen, unter „Versand“ **E-Mail** wählen. Adresse prüfen, „Brief als PDF anhängen“ angehakt lassen.
+2. **Entwurf anlegen**. Beim ersten Mal fragt macOS, ob DocuManager „Mail“ steuern darf: **OK**.
+3. Erwartet: In Mail öffnet sich ein Entwurf mit Betreff, Brieftext und dem Brief als PDF (plus ausgewählte Anlagen).
+4. In Mail prüfen und senden.
+
 ## Rückmeldung
 
 Bitte mitteilen:

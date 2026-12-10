@@ -34,11 +34,12 @@ from export import (akte_zip, brief_html, sicherung_erstellen, sicherung_pruefen
 from chat_sync import ChatSync, MAX_EXPORT, test_chat_sync
 from claude_ki import ClaudeKI, test_claude
 from gesetze import Gesetze, test_gesetze
+from mail_entwurf import MailEntwurf, test_mail_entwurf
 from mail_import import MailImport, migrate_5, test_mail
 
 ROOT = Path(__file__).resolve().parent
 PORT = 8765
-APP_VERSION = "DocuManager 0.26.1 · Gemini: neue Schlüssel, Modell-Ausweichen"
+APP_VERSION = "DocuManager 0.27.0 · Brief per E-Mail mit PDF"
 MAX_UPLOAD = 25 * 1024 * 1024
 MIN_MACOS = "14.0"
 SCHEMA_VERSION = 16
@@ -1217,6 +1218,11 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json(self.claude.gemini_setzen(daten.get("schluessel"), daten.get("modell")))
             elif path == "/api/gemini/modelle":
                 self.send_json({"modelle": self.claude.gemini_modelle()})
+            elif path == "/api/mailentwurf":  # Brief als E-Mail-Entwurf in Apple Mail
+                daten = json.loads(self.read_body(400_000))
+                self.send_json(MailEntwurf(self.store).oeffnen(daten.get("betreff"), daten.get("text"), daten.get("an"),
+                                                                daten.get("dokument_ids") or [], (daten.get("absender") or "").splitlines(),
+                                                                daten.get("pdf"), daten.get("pdf_name") or "Brief"))
             elif path == "/api/ki/anbieter":
                 self.send_json(self.claude.anbieter_setzen(json.loads(self.read_body(4000)).get("anbieter")))
             elif path == "/api/chatgpt/uebernehmen":  # eingefügte Antwort aus ChatGPT
@@ -1530,6 +1536,7 @@ def self_test(ocr=None, image=None):
         test_dateien(store)
         test_claude(store)
         test_gesetze(store.data)
+        test_mail_entwurf(store)
         test_mail(store)
         test_chatnotiz(store)
         test_export(store)

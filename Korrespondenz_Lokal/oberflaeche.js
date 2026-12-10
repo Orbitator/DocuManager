@@ -142,6 +142,55 @@ function briefSeiten(ziel, kopfHtml, flussHtml, zoom, schrift = 10.5) {
       ${seiten.length > 1 ? `<span class="bs-nr">Seite ${k + 1} von ${seiten.length}</span>` : ''}</div>`).join('') + '</div></div>';
   return seiten.length;
 }
+// Brief als PDF im Browser (pdf-lib, Helvetica = Arial-Laufweiten): gleiche Maße wie Druck und Vorschau (DIN 5008)
+async function briefPdf(d) {
+  const {PDFDocument, StandardFonts, rgb} = await skriptLaden('/pdflib/pdf-lib.min.js', 'PDFLib');
+  const doc = await PDFDocument.create(), fn = await doc.embedFont(StandardFonts.Helvetica), fb = await doc.embedFont(StandardFonts.HelveticaBold);
+  doc.setTitle(d.betreff || 'Brief'); doc.setAuthor((d.absender || [])[0] || ''); doc.setCreator('DocuManager');
+  const MMP = 72 / 25.4, HOCH = 297 * MMP, schrift = d.schrift || 10.5;
+  const sauber = t => String(t || '').replace(/[‐‑]/g, '-').replace(/[^\x20-\x7E\xA0-\xFF€„“”‚‘’–—…•§]/g, '?');
+  const breite = (t, f, gr) => f.widthOfTextAtSize(sauber(t), gr);
+  const grundlinie = (obenMm, gr, lh) => HOCH - obenMm * MMP - ((lh - 1.117 * gr) / 2 + 0.905 * gr);
+  let seite = doc.addPage([210 * MMP, HOCH]);
+  const schreib = (t, xPt, obenMm, gr, f, lh, farbe) => seite.drawText(sauber(t), {x: xPt, y: grundlinie(obenMm, gr, lh), size: gr, font: f, color: farbe || rgb(0, 0, 0)});
+  // Kopf rechts: Name fett, darunter Anschrift
+  let y = 15;
+  (d.absender || []).forEach((z, i) => { const gr = i ? 9 : 10.5, f = i ? fn : fb, lh = (i ? 9 : 10.5) * 1.4;
+    schreib(z, 190 * MMP - breite(z, f, gr), y, gr, f, lh); y += lh / MMP; });
+  // Rücksendezeile mit Linie, Anschrift, Infoblock, Falz- und Lochmarken
+  const rs = (d.absender || []).join(' · ');
+  schreib(rs, 25 * MMP, 49, 7, fn, 7 * 1.2);
+  seite.drawLine({start: {x: 25 * MMP, y: HOCH - (49 + 8.4 / MMP + 0.5) * MMP}, end: {x: 110 * MMP, y: HOCH - (49 + 8.4 / MMP + 0.5) * MMP}, thickness: 0.25, color: rgb(0, 0, 0)});
+  y = 55; for (const z of (d.empfaenger || []).slice(0, 8)) { schreib(z, 25 * MMP, y, schrift, fn, schrift * 1.25); y += schrift * 1.25 / MMP; }
+  const kb = Math.max(0, ...(d.info || []).map(([k]) => breite(k, fn, 9)));
+  y = 55; for (const [k, v] of d.info || []) { schreib(k, 125 * MMP, y, 9, fn, 13.5, rgb(0.27, 0.27, 0.27)); schreib(v, 125 * MMP + kb + 4 * MMP, y, 9, fn, 13.5); y += 13.5 / MMP; }
+  for (const [m, l] of [[105, 5], [148.5, 7], [210, 5]]) seite.drawLine({start: {x: 4 * MMP, y: HOCH - m * MMP}, end: {x: (4 + l) * MMP, y: HOCH - m * MMP}, thickness: 0.25, color: rgb(0.53, 0.53, 0.53)});
+  // Brieftext: Absätze mit **fett**, Zeilen umbrechen, Seiten wie beim Druck (Seite 1 ab 100 mm, sonst ab 15 mm, bis 279 mm)
+  const LH = schrift * 1.35, links = 25 * MMP, maxB = 165 * MMP;
+  y = 100;
+  const zeile = teile => { if (y + LH / MMP > 279 + 0.2) { seite = doc.addPage([210 * MMP, HOCH]); y = 15; }
+    let x = links; for (const t of teile) { schreib(t.t, x, y, schrift, t.f, LH); x += breite(t.t, t.f, schrift); } y += LH / MMP; };
+  const absatz = (text, immerFett) => {
+    for (const roh of String(text).split('\n')) {
+      const woerter = [];
+      roh.split(/(\*\*)/).reduce((fett, stueck) => { if (stueck === '**') return !fett; for (const w of stueck.split(/(\s+)/)) if (w) woerter.push({t: w, f: fett || immerFett ? fb : fn}); return fett; }, false);
+      let teile = [], b = 0;
+      for (const w of woerter) {
+        const wb = breite(w.t, w.f, schrift);
+        if (b + wb > maxB && teile.length && w.t.trim()) { while (teile.length && !teile[teile.length - 1].t.trim()) teile.pop(); zeile(teile); teile = []; b = 0; }
+        if (!teile.length && !w.t.trim()) continue;
+        teile.push(w); b += wb;
+      }
+      zeile(teile);
+    }
+  };
+  const abstand = mm => { y += mm; if (y > 279) { seite = doc.addPage([210 * MMP, HOCH]); y = 15; } };
+  absatz(d.betreff || '', true); abstand(8.5);
+  (d.absaetze || []).forEach((t, i) => { if (d.gruss && i === d.absaetze.length - 1) abstand(14 - 4.5 > 0 ? 9.5 : 0); absatz(t); abstand(4.5); });
+  if ((d.anlagen || []).length) { abstand(3.5); absatz('**Anlagen**\n' + d.anlagen.join('\n')); }
+  return doc.save();
+}
+const zuBase64 = bytes => { let s = ''; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000)); return btoa(s); };
 const kiAnbieter = () => (D.claude && D.claude.anbieter) || 'claude';
 const kiChat = () => kiAnbieter() === 'chatgpt';  // ChatGPT über Export statt direkter Anbindung
 const kiName = () => ({chatgpt: 'ChatGPT', gemini: 'Gemini'})[kiAnbieter()] || 'Claude';
@@ -746,7 +795,8 @@ async function compose(bezugId, editId, vorschlag) {
   const fill = (t, z) => t.replace(/\{(\w+)\}/g, (m, key) => key === 'anrede' ? anredeFuer(z && z.person) : ctx[key] ?? m);
   const anl = a.eintraege.filter(e => e.dokument_id && e.art !== 'entwurf');
   const b = edit && edit.brief || {};
-  let schrift = b.schrift || 10.5;  // Schriftgrad des Brieftexts, in 0,5-pt-Schritten
+  let schrift = b.schrift || 10.5;
+  let weg = b.versandweg === 'email' ? 'email' : 'post';  // Versandweg: Post (drucken) oder E-Mail (Entwurf in Apple Mail)  // Schriftgrad des Brieftexts, in 0,5-pt-Schritten
   modal(edit ? 'Brief bearbeiten' : 'Brief verfassen', `<div class="compose"><div class="stack">
     <div class="cz-zeile">${edit ? '' : `<label>Vorlage<select id="m-tpl">${Object.entries(VORLAGEN).map(([key, t]) => `<option value="${key}">${t[0]}</option>`).join('')}</select></label>`}
      <label class="cz-schmal">Datum<input id="m-bdat" value="${esc(b.datum || dt(isoHeute()))}"></label></div>
@@ -777,9 +827,14 @@ async function compose(bezugId, editId, vorschlag) {
     <div id="m-kiexliste" class="ck-datum" style="text-align:left"></div>
     <div id="m-kibew" class="kibew" hidden></div>
     <label>Brieftext<textarea id="m-body" class="cz-body">${esc(edit ? edit.text || '' : '')}</textarea></label>
-    ${anl.length ? `<label>Anlagen</label><div class="stack" style="gap:4px">${anl.map(e => `<label class="chk"><input type="checkbox" class="m-att" value="${esc(e.titel)}" ${(b.anlagen || []).includes(e.titel) ? 'checked' : ''}>${esc(e.titel)} vom ${dt(e.ereignis_datum)}</label>`).join('')}</div>` : ''}
+    ${anl.length ? `<label>Anlagen</label><div class="stack" style="gap:4px">${anl.map(e => `<label class="chk"><input type="checkbox" class="m-att" value="${esc(e.titel)}" data-doc="${e.dokument_id}" ${(b.anlagen || []).includes(e.titel) ? 'checked' : ''}>${esc(e.titel)} vom ${dt(e.ereignis_datum)}</label>`).join('')}</div>` : ''}
     <div class="notecard" id="m-kihinweis" style="margin:0;font-size:13px" ${vorschlag && vorschlag.hinweise ? '' : 'hidden'}>${vorschlag && vorschlag.hinweise ? `${I('ki')} <b>Hinweise von ${kiName()}:</b> ${esc(vorschlag.hinweise)}` : ''}</div>
-    ${edit && edit.versendet_als ? '' : `<div class="stack" style="gap:4px"><label class="chk"><input type="checkbox" id="m-print">Nach dem Speichern drucken</label>
+    ${edit && edit.versendet_als ? '' : `<div class="stack" style="gap:4px"><div class="cz-weg"><span>Versand</span><span class="seg" role="group" aria-label="Versandweg"><button type="button" data-weg="post">Post</button><button type="button" data-weg="email">E-Mail</button></span></div>
+     <span id="m-mailopt" class="stack" hidden style="gap:4px"><label>E-Mail an<input id="m-mailan" type="email" placeholder="name@beispiel.de (leer: in Mail eintragen)"></label>
+      <label class="chk"><input type="checkbox" id="m-mailpdf" checked>Brief als PDF anhängen</label>
+      ${anl.length ? '<label class="chk"><input type="checkbox" id="m-mailanl" checked>Ausgewählte Anlagen anhängen</label>' : ''}
+      <span class="muted" style="font-size:12.5px">Beim Speichern öffnet sich in Apple Mail ein Entwurf mit Betreff, Brieftext und Anhängen. Gesendet wird in Mail.</span></span>
+     <label class="chk" id="m-printzeile"><input type="checkbox" id="m-print">Nach dem Speichern drucken</label>
      <label class="chk"><input type="checkbox" id="m-sent">Als versendet in der Chronik erfassen</label>
      <label class="chk"><input type="checkbox" id="m-wv">Erinnerung an die Antwort setzen</label>
      <span id="m-wvopt" class="two" hidden><label>Antwort erwartet bis<input id="m-wvf" type="date"></label><label>In der Übersicht erinnern ab<input id="m-wve" type="date"></label>
@@ -793,7 +848,7 @@ async function compose(bezugId, editId, vorschlag) {
     const body = $('#m-body') ? $('#m-body').value : val('m-body');
     if (/\[[^\]]{3,40}\]/.test(body) && !S.platzhalterOk) { S.platzhalterOk = true; toast('Der Text enthält noch Platzhalter in eckigen Klammern. Erneut speichern, um trotzdem fortzufahren.'); return false; }
     S.platzhalterOk = false;
-    const brief = {schrift: schrift !== 10.5 ? schrift : null, absender: absName && absName !== eigName ? absZeilen(absName).join('\n') : null, empfaenger: val('m-emp'), betreff: val('m-subj'), zeichen: val('m-zeichen'), datum: val('m-bdat'), bezug_datum: bezug ? dt(bezug.ereignis_datum) : null,
+    const brief = {versandweg: weg === 'email' ? 'email' : null, email: weg === 'email' ? val('m-mailan').trim() || null : null, schrift: schrift !== 10.5 ? schrift : null, absender: absName && absName !== eigName ? absZeilen(absName).join('\n') : null, empfaenger: val('m-emp'), betreff: val('m-subj'), zeichen: val('m-zeichen'), datum: val('m-bdat'), bezug_datum: bezug ? dt(bezug.ereignis_datum) : null,
       anlagen: [...document.querySelectorAll('.m-att:checked')].map(x => x.value)};
     const titel = val('m-subj') || 'Brief';
     const drucken = $('#m-print')?.checked, versand = $('#m-sent')?.checked ? {art: val('m-sva'), datum: val('m-svd'), empfaenger: brief.empfaenger} : null;
@@ -801,11 +856,30 @@ async function compose(bezugId, editId, vorschlag) {
     if (wv && !wv.faellig_am) { toast('Bitte angeben, bis wann Sie eine Antwort erwarten.'); return false; }
     if (wv && wv.erinnern_am && wv.erinnern_am > wv.faellig_am) { toast('Die Erinnerung muss vor oder am Antworttag liegen.'); return false; }
     if (versand && !versand.empfaenger.trim()) { toast('Für den Versand bitte den Empfänger eintragen.'); $('#m-emp').focus(); return false; }
-    const fenster = drucken ? window.open('about:blank', '_blank') : null;  // jetzt öffnen, sonst blockiert der Browser das Fenster
+    let mail = null;
+    if (weg === 'email' && $('#m-mailopt')) {
+      const an = val('m-mailan').trim();
+      if (an && !/^[^@\s]+@[^@\s]+\.[A-Za-z]{2,}$/.test(an)) { toast('Bitte eine gültige E-Mail-Adresse eintragen oder das Feld leer lassen.'); $('#m-mailan').focus(); return false; }
+      const teile = body.split(/\n\s*\n/).map(x => x.trim()).filter(Boolean);
+      mail = {betreff: val('m-subj'), text: body, an, absender: absender.join('\n'),
+        dokument_ids: $('#m-mailanl')?.checked ? [...document.querySelectorAll('.m-att:checked')].map(x => +x.dataset.doc).filter(Boolean) : []};
+      if ($('#m-mailpdf').checked) {
+        try {
+          const info = [[val('m-zeichen') && 'Ihr Zeichen', val('m-zeichen')], [bezug && 'Ihr Schreiben vom', bezug && dt(bezug.ereignis_datum)], ['Datum', val('m-bdat')]].filter(x => x[0]);
+          const pdf = await briefPdf({absender, empfaenger: val('m-emp').split('\n').map(z => z.trim()).filter(Boolean), info, betreff: val('m-subj'), absaetze: teile,
+            gruss: teile.length > 1 && /(Grüßen?|Gruß|Hochachtungsvoll)\W*$/.test(teile[teile.length - 2]), anlagen: brief.anlagen, schrift});
+          mail.pdf = zuBase64(pdf); mail.pdf_name = (val('m-subj') || 'Brief').slice(0, 80);
+        } catch (err) { toast('PDF konnte nicht erzeugt werden: ' + err.message); return false; }
+      }
+      if (versand) versand.art = 'E-Mail';
+      if (versand && an) versand.empfaenger = an;
+    }
+    const fenster = drucken && weg !== 'email' ? window.open('about:blank', '_blank') : null;  // jetzt öffnen, sonst blockiert der Browser das Fenster
     closeModal();
     let entwurfId = edit ? edit.id : null;
     const nachher = async () => {
       if (fenster) fenster.location.href = `/api/eintraege/${entwurfId}/brief?drucken=1`;
+      if (mail) await api('mailentwurf', mail);
       let briefId = entwurfId;
       if (versand) { const r = await api(`eintraege/${entwurfId}/versand`, versand); S.entry = briefId = r.id; }
       if (wv) await api(`akte/${a.id}/fristen`, {art: 'wiedervorlage', titel: 'Antwort erwartet: ' + titel, faellig_am: wv.faellig_am,
@@ -819,7 +893,7 @@ async function compose(bezugId, editId, vorschlag) {
       if (teile.length) for (const t of teile) { const tv = a.teilvorgaenge.find(x => x.id === t); if (tv && tv.status !== 'Erledigt') await api('teilvorgaenge/' + t, {status: 'Schreiben verfassen'}); }
       else if (a.status !== 'Erledigt') await api('akte/' + a.id, {status: 'Schreiben verfassen'});
       await nachher();
-    }, (versand ? 'Brief gespeichert und als versendet erfasst. Status: Schreiben abgeschickt.' : edit ? 'Brief gespeichert.' : 'Entwurf angelegt. Status: Verfassen.')
+    }, (mail ? 'Brief gespeichert, E-Mail-Entwurf in Mail geöffnet.' + (versand ? ' Als per E-Mail versendet erfasst.' : '') : versand ? 'Brief gespeichert und als versendet erfasst. Status: Schreiben abgeschickt.' : edit ? 'Brief gespeichert.' : 'Entwurf angelegt. Status: Verfassen.')
        + (wv ? ` Erinnerung ${wv.erinnern_am ? 'ab ' + dt(wv.erinnern_am) : 'am ' + dt(wv.faellig_am)}.` : ''));
     if (fenster && !entwurfId) fenster.close();
     return false;
@@ -895,10 +969,22 @@ async function compose(bezugId, editId, vorschlag) {
       }
     } catch (_) { /* ohne Ablage weiter */ }
   })();
+  const emailAus = t => (String(t || '').match(/[^@\s<>,;]+@[^@\s<>,;]+\.[A-Za-z]{2,}/) || [''])[0];
+  const wegSetzen = w => {
+    weg = w; const opt = $('#m-mailopt'); if (!opt) return;
+    box.querySelectorAll('[data-weg]').forEach(x => x.classList.toggle('on', x.dataset.weg === w));
+    opt.hidden = w !== 'email'; $('#m-printzeile').hidden = w === 'email';
+    if (w === 'email') { $('#m-print').checked = false; const sva = $('#m-sva'); if (sva) sva.value = 'E-Mail';
+      if (!val('m-mailan')) $('#m-mailan').value = b.email || emailAus(val('m-emp')) || ((k && k.abteilungen.find(x => x.email)) || {}).email || ''; }
+    else { const sva = $('#m-sva'); if (sva && sva.value === 'E-Mail') sva.value = 'Post'; }
+  };
+  wegSetzen(weg);
   const pvZoom = z => { S.pvZoom = Math.min(2, Math.max(0.5, Math.round(z * 10) / 10)); upd(); };
   if (window.ResizeObserver) { let breite = 0; new ResizeObserver(() => { const b = $('#m-pv')?.clientWidth; if (b && Math.abs(b - breite) > 4) { breite = b; upd(); } }).observe($('#m-pv')); }
   box.addEventListener('click', async ev => {
     const zb = ev.target.closest('[data-pvz]'); if (zb) { pvZoom((S.pvZoom || 1) + 0.1 * +zb.dataset.pvz); return; }
+    const wb = ev.target.closest('[data-weg]');
+    if (wb) { wegSetzen(wb.dataset.weg); return; }
     const sb = ev.target.closest('[data-schrift]');
     if (sb) { schrift = Math.min(12, Math.max(8, schrift + +sb.dataset.schrift)); $('#m-schrift').textContent = String(schrift).replace('.', ',') + ' pt'; upd(); return; }
     if (ev.target.closest('[data-gptzip]')) { location.href = gptUrl(a.id, {dokument_id: bezug ? bezug.dokument_id : '', aufgabe: bezug ? 'antwort' : 'schreiben', vorgabe: val('m-kianw') + absHinweis(), bewertung_id: S.kiBewertung[bewKey]?.id || ''}); return; }

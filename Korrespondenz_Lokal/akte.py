@@ -206,7 +206,7 @@ def _brief(value):
         return None
     if not isinstance(value, dict):
         raise ValueError("Briefangaben: ungültig.")
-    erlaubt = {"empfaenger": 600, "absender": 600, "betreff": 300, "zeichen": 120, "bezug_datum": 20, "datum": 20}
+    erlaubt = {"empfaenger": 600, "absender": 600, "versandweg": 10, "email": 200, "betreff": 300, "zeichen": 120, "bezug_datum": 20, "datum": 20}
     brief = {k: _text(value.get(k), k, n) for k, n in erlaubt.items() if value.get(k)}
     anlagen = value.get("anlagen") or []
     if not isinstance(anlagen, list) or len(anlagen) > 30:

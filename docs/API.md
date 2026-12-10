@@ -51,6 +51,7 @@ Die bisherigen Schnittstellen (`/api/cases`, Dokumente, Scan, Chat) bleiben unve
 | POST `/api/claude/verlauf` | `vorgang_id`, optional `dokument_id`, `aufgabe` → `ergebnisse` (neueste zuerst; `frage`, `antwort`, `daten`, `kontext`, `zitate`, `erstellt_am`) |
 | POST `/api/claude/ergebnisse/{id}/loeschen` | gespeichertes Ergebnis entfernen |
 | GET/POST `/api/statusliste` | `statuses` (Reihenfolge), optional `umbenennen` {alt: neu}; feste Werte bleiben |
+| POST `/api/mailentwurf` | `betreff`, `text`, `an`, `absender`, `dokument_ids`, optional `pdf` (Base64) und `pdf_name` → Entwurf in Apple Mail |
 | POST `/api/ki/anbieter` | `anbieter` (claude, chatgpt, gemini) |
 | POST `/api/gemini` | `schluessel` (leer = entfernen) und/oder `modell` |
 | POST `/api/gemini/modelle` | verfügbare Gemini-Modelle für den Schlüssel |

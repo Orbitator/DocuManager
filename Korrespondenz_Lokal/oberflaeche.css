@@ -567,3 +567,4 @@ button.norm{font:inherit;color:var(--accent,#2f4bd0);background:none;border:0;pa
 .modal.brief .compose .pv{container-type:normal}
 .cz-schrift{display:inline-flex;align-items:center;gap:4px}.cz-schrift b{min-width:48px;text-align:center;color:var(--fg);font-weight:600}
 .cz-trenner{width:1px;height:16px;background:var(--line-strong);margin:0 8px}
+.cz-weg{display:flex;align-items:center;gap:10px;font-size:13px;color:var(--muted)}

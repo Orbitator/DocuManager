@@ -226,6 +226,11 @@ Teil 2 (umgesetzt, Schemaversion 7):
   gewählte Modell nicht verfügbar (404, z. B. gemini-2.5-flash für neue Konten) oder überlastet (503), weicht DocuManager
   der Reihe nach auf `GEMINI_ERSATZ` aus und vermerkt das im Protokoll. Mit echtem Schlüssel geprüft: Brief- und
   Bewertungsschema liefern gültiges JSON.
+- 0.27.0: **Versandweg Post | E-Mail** im Briefdialog. Bei E-Mail öffnet DocuManager beim Speichern in Apple Mail einen
+  Entwurf (`mail_entwurf.py`, AppleScript mit Werten als Argumente): Betreff, Brieftext (ohne **, darunter die Anschrift
+  des Absenders), Empfänger aus der Anschrift bzw. dem Adressbuch, optional der **Brief als PDF** (im Browser mit
+  pdf-lib im DIN-5008-Layout erzeugt: gleiche Maße, Fettdruck, Seitenumbruch wie der Druck) und die ausgewählten Anlagen.
+  „Als versendet erfassen“ verbucht dann Versandart E-Mail mit der Adresse. Gespeichert: `brief.versandweg`, `brief.email`.
 - 0.16: Scannen ohne Dialog. „Scannen“ scannt sofort mit dem zuletzt benutzten Scanner (`Daten/scanner.json`):
   Einzug wenn vorhanden, sonst Glas; beidseitig, wenn möglich; 300 dpi Farbe. Die Seiten werden mit PDFKit zu einem
   komprimierten PDF zusammengefügt (leere Rückseiten fallen weg) und landen im Posteingang bzw. Archiv. Nur ein kleines
