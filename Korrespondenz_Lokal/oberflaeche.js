@@ -1378,6 +1378,14 @@ function vSettings() {
     <div style="display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap"><label class="chk" style="flex-direction:column;align-items:flex-start;gap:4px">Modell<input id="geminimodell" class="inp" list="geminiliste" value="${esc(D.claude && D.claude.gemini ? D.claude.gemini.modell : '')}" style="width:260px"></label><datalist id="geminiliste"></datalist>
      <button class="btn ghost" data-act="gemini-modelle">Verfügbare Modelle abrufen</button><button class="btn" data-act="gemini-modell-save">Modell speichern</button></div>
     <p class="notice warn" style="margin:0;font-size:12.5px">${I('alert')}<span><b>Datenschutz beim kostenlosen Kontingent:</b> Google darf Eingaben und Antworten im kostenlosen Kontingent zur Verbesserung seiner Produkte verwenden; Mitarbeiter können sie lesen. Übertragen werden bei jeder Anfrage die Texte der Akte. Für vertrauliche Schreiben das kostenpflichtige Kontingent (Abrechnung in AI Studio aktivieren) oder Claude verwenden. Im kostenlosen Kontingent gelten Anfragen-Grenzen je Minute und Tag.</span></p></div>
+   <div class="panel stack"><h2>Grok (xAI) – Rückfall für Gemini</h2>
+    <p style="margin:0">Ist das Gemini-Kontingent für alle Modelle erschöpft, geht dieselbe Anfrage automatisch an Grok. Schlüssel aus <b>console.x.ai</b> → API Keys (Guthaben bei xAI nötig).</p>
+    ${D.claude && D.claude.grok && D.claude.grok.eingerichtet ? `<p style="margin:0">${I('check')} Eingerichtet · Schlüssel endet auf <code>…${esc(D.claude.grok.endung)}</code></p><div style="display:flex;gap:8px"><button class="btn" data-act="grok-key">Schlüssel ändern</button><button class="btn ghost" data-act="grok-key-del">Entfernen</button></div>`
+      : `<div style="display:flex;gap:8px;flex-wrap:wrap"><input id="grokkey" class="inp" type="password" autocomplete="off" placeholder="xai-…" style="flex:1;min-width:240px"><button class="btn" data-act="grok-key-save">Speichern</button></div>`}
+    <div style="display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap"><label class="chk" style="flex-direction:column;align-items:flex-start;gap:4px">Modell<input id="grokmodell" class="inp" list="grokliste" value="${esc(D.claude && D.claude.grok ? D.claude.grok.modell : '')}" style="width:260px"></label><datalist id="grokliste"></datalist>
+     <button class="btn ghost" data-act="grok-modelle">Verfügbare Modelle abrufen</button><button class="btn" data-act="grok-modell-save">Modell speichern</button></div>
+    <label class="chk"><input type="checkbox" id="grokrueckfall" ${!D.claude || !D.claude.grok || D.claude.grok.rueckfall ? 'checked' : ''}>Bei erschöpftem Gemini-Kontingent automatisch auf Grok ausweichen</label>
+    <p class="muted" style="margin:0;font-size:12.5px">Grok ist kostenpflichtig; abgerechnet wird über Ihr xAI-Konto. Unter der Antwort steht dann „Grok (Ausweich für Gemini)“. Übertragen werden dieselben Akteninhalte wie an Gemini.</p></div>
    <div class="panel stack"><h2>Claude (KI-Analyse)</h2><p style="margin:0">Mit einem eigenen Zugangsschlüssel von Anthropic analysiert Claude Schreiben und entwirft Antworten – direkt im Vorgang über die Schaltfläche „Claude“. Den Schlüssel erstellen Sie unter <b>console.anthropic.com</b> → API Keys (Guthaben nötig; eine Analyse kostet meist wenige Cent).</p>
     ${D.claude && D.claude.eingerichtet ? `<p style="margin:0">${I('check')} Eingerichtet · Schlüssel endet auf <code>…${esc(D.claude.endung)}</code></p><div style="display:flex;gap:8px"><button class="btn" data-act="claude-key">Schlüssel ändern</button><button class="btn ghost" data-act="claude-key-del">Entfernen</button></div>`
       : `<div style="display:flex;gap:8px;flex-wrap:wrap"><input id="claudekey" class="inp" type="password" autocomplete="off" placeholder="sk-ant-…" style="flex:1;min-width:240px"><button class="btn" data-act="claude-key-save">Speichern</button></div>`}
@@ -1490,7 +1498,7 @@ function zitatErgebnis(r) {  // Ergebnis der Gegenprüfung
   return `<div class="zitpruef"><b>Zitate am Gesetzestext geprüft</b>${r.pruefungen.map(p => `<div class="zp ${(sym[p.ergebnis] || sym.unklar)[1]}">
     <span class="zp-sym">${(sym[p.ergebnis] || sym.unklar)[0]}</span><span>${normLinks(esc(p.vorschrift))} – <b>${esc(p.ergebnis)}</b>: ${esc(p.begruendung)}</span></div>`).join('')}
     ${fehlt.length ? `<p class="muted">Nicht abrufbar: ${fehlt.map(v => esc(v.norm + ' ' + v.gesetz)).join(', ')}</p>` : ''}
-    ${r.kosten_usd !== undefined ? `<p class="muted">Kosten ca. ${r.kosten_usd < 0.01 ? 'unter 1 Cent' : (r.kosten_usd * 100).toFixed(1).replace('.', ',') + ' Cent'}</p>` : ''}</div>`;
+    ${r.kosten_usd != null ? `<p class="muted">Kosten ca. ${r.kosten_usd < 0.01 ? 'unter 1 Cent' : (r.kosten_usd * 100).toFixed(1).replace('.', ',') + ' Cent'}</p>` : ''}</div>`;
 }
 async function zitatePruefen(text, ziel, knopf, ergebnisId) {
   const alt = knopf.innerHTML; knopf.disabled = true; knopf.innerHTML = '<span class="spin"></span>Prüfe Zitate …';
@@ -1506,7 +1514,7 @@ function kontextHinweis(k) {  // zeigt, welche Teile der Akte Claude vorlagen
   if (k.ohne_text) warn.push(`${k.ohne_text} Dokument(e) ohne erkannten Text – Inhalt lag Claude nicht vor`);
   if (k.fakten) teile.push(`Faktenregister mit ${k.fakten} Dokumenten`);
   const tsd = n => (n || 0).toLocaleString('de-DE'), t = k.token;
-  const kosten = k.kosten_usd !== undefined ? ` <span class="ck-kosten">· ${esc(k.stufe || '')}, Kosten ca. ${k.kosten_usd < 0.01 ? 'unter 1 Cent' : (k.kosten_usd * 100).toFixed(1).replace('.', ',') + ' Cent'}</span>` : '';
+  const kosten = k.kosten_usd != null ? ` <span class="ck-kosten">· ${esc(k.stufe || '')}, Kosten ca. ${k.kosten_usd < 0.01 ? 'unter 1 Cent' : (k.kosten_usd * 100).toFixed(1).replace('.', ',') + ' Cent'}</span>` : '';
   const token = t ? `<br><span class="ck-token">Token: ${tsd(t.gelesen)} aus dem Zwischenspeicher · ${tsd(t.geschrieben)} neu gespeichert · ${tsd(t.eingabe)} sonstige Eingabe · ${tsd(t.ausgabe)} Ausgabe (inkl. Nachdenken)${k.diagnose && !t.gelesen ? ` · Zwischenspeicher verfehlt: ${esc(k.diagnose)}` : ''}</span>` : '';
   return `<p class="ck-kontext ${warn.length ? 'warn' : ''}">${warn.length ? I('alert') : I('check')}<span>Berücksichtigt: ${teile.join(' · ')}${warn.length ? '. ' + warn.join('. ') + '.' : ' – vollständig.'}${kosten}${token}</span></p>`;
 }
@@ -1961,6 +1969,12 @@ document.addEventListener('click', async ev => {
   case 'claude': (kiChat() ? chatgptDialog : claudeDialog)(el.dataset.doc ? +el.dataset.doc : null, el.dataset.entry ? +el.dataset.entry : null); break;
   case 'claude-key': D.claude.eingerichtet = false; await render(); $('#claudekey')?.focus(); break;
   case 'claude-key-save': await act(async () => { D.claude = await api('claude/schluessel', {schluessel: val('claudekey')}); }, 'Zugangsschlüssel gespeichert.'); break;
+  case 'grok-key': D.claude.grok.eingerichtet = false; await render(); $('#grokkey')?.focus(); break;
+  case 'grok-key-save': await act(async () => { D.claude = await api('grok', {schluessel: val('grokkey')}); }, 'Grok-Schlüssel gespeichert.'); break;
+  case 'grok-key-del': await act(async () => { D.claude = await api('grok', {schluessel: ''}); }, 'Grok-Schlüssel entfernt.'); break;
+  case 'grok-modell-save': await act(async () => { D.claude = await api('grok', {modell: val('grokmodell')}); }, 'Modell gespeichert.'); break;
+  case 'grok-modelle': try { const r = await api('grok/modelle', {}); $('#grokliste').innerHTML = r.modelle.map(m => `<option value="${esc(m)}">`).join('');
+      toast(r.modelle.length ? `${r.modelle.length} Modelle verfügbar – im Feld „Modell“ auswählen.` : 'Keine Modelle gefunden.'); $('#grokmodell').focus(); } catch (e) { toast(e.message); } break;
   case 'gemini-key': D.claude.gemini.eingerichtet = false; await render(); $('#geminikey')?.focus(); break;
   case 'gemini-key-save': await act(async () => { D.claude = await api('gemini', {schluessel: val('geminikey')}); }, 'Gemini-Schlüssel gespeichert.'); break;
   case 'gemini-key-del': await act(async () => { D.claude = await api('gemini', {schluessel: ''}); }, 'Gemini-Schlüssel entfernt.'); break;
@@ -1983,6 +1997,7 @@ document.addEventListener('change', async ev => {
   if (el.dataset.change === 'v-status') await statusSetzen(null, el.value, render);
   if (el.dataset.change === 't-status') await statusSetzen(+el.dataset.id, el.value, render);
   if (el.name === 'kianbieter') { await act(async () => { D.claude = await api('ki/anbieter', {anbieter: el.value}); }, ({chatgpt: 'ChatGPT über Export gewählt.', gemini: 'Gemini gewählt.'})[el.value] || 'Claude gewählt.'); return; }
+  if (el.id === 'grokrueckfall') { await act(async () => { D.claude = await api('grok', {rueckfall: el.checked}); }, el.checked ? 'Rückfall auf Grok eingeschaltet.' : 'Rückfall auf Grok ausgeschaltet.'); return; }
   if (el.id === 'claudestufe') await act(async () => { D.claude = await api('claude/stufe', {stufe: el.value}); }, 'Gespeichert.');
   if (el.id === 'mailflag') await act(() => api('mail/markierung', {markierung: +el.value}), 'Markierung gespeichert.');
   if (el.id === 'fileinp') { const files = [...el.files]; el.value = ''; await importFiles(files, el.dataset.ziel === 'archiv' ? 'archiv' : el.dataset.ziel ? +el.dataset.ziel : null); }

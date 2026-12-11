@@ -9,6 +9,7 @@ import json
 import logging
 import os
 import re
+import time
 import urllib.error
 import urllib.request
 from contextlib import closing
@@ -169,9 +170,30 @@ GEMINI_ERSATZ = ("gemini-flash-latest", "gemini-3-flash-preview", "gemini-flash-
 
 
 class GeminiFehler(ValueError):
-    def __init__(self, text, code=None):
+    def __init__(self, text, code=None, warten=None):
         super().__init__(text)
         self.code = code
+        self.warten = warten  # Sekunden bis zum erneuten Versuch (bei 429 von Google genannt)
+
+
+def gemini_wartezeit(fehler_json, kopf=None):
+    """Wartezeit in Sekunden aus einer 429-Antwort: RetryInfo.retryDelay (z. B. "72943s") oder Kopfzeile Retry-After."""
+    for d in (fehler_json.get("error") or {}).get("details") or []:
+        wert = str(d.get("retryDelay") or "")
+        if re.fullmatch(r"\d+(\.\d+)?s", wert):
+            return float(wert[:-1])
+    try:
+        return float(kopf) if kopf else None
+    except ValueError:
+        return None
+
+
+def uhrzeit_ab(sekunden):
+    """„um 9:12 Uhr“ bzw. „morgen um 9:12 Uhr“ für eine Wartezeit ab jetzt."""
+    ziel = time.localtime(time.time() + sekunden)
+    heute = time.localtime()
+    tag = "" if ziel.tm_yday == heute.tm_yday else "morgen " if (ziel.tm_yday - heute.tm_yday) % 366 == 1 else time.strftime("am %d.%m. ", ziel)
+    return f"{tag}um {ziel.tm_hour}:{ziel.tm_min:02d} Uhr"
 GEMINI_STOP = {"STOP": "end_turn", "MAX_TOKENS": "max_tokens", "SAFETY": "refusal", "RECITATION": "refusal",
                "BLOCKLIST": "refusal", "PROHIBITED_CONTENT": "refusal", "SPII": "refusal"}
 
@@ -214,8 +236,43 @@ def von_gemini(antwort):
                       "output_tokens": u.get("candidatesTokenCount", 0) + u.get("thoughtsTokenCount", 0)}}
 
 
+
+# --- Grok (xAI) als Rückfall, wenn das Gemini-Kontingent für alle Modelle erschöpft ist -----------------------
+GROK_API = "https://api.x.ai/v1"
+GROK_STANDARD = "grok-4"  # in den Einstellungen änderbar (Liste über die Schnittstelle abrufbar)
+GROK_STOP = {"stop": "end_turn", "length": "max_tokens", "content_filter": "refusal"}
+
+
+def zu_grok(anfrage, modell):
+    """Dieselbe Anfrage im Format der xAI-Schnittstelle (OpenAI-kompatibel: chat/completions)."""
+    system = anfrage.get("system") or ""
+    if isinstance(system, list):
+        system = "\n\n".join(b.get("text", "") for b in system)
+    nachrichten = ([{"role": "system", "content": system}] if system else []) + \
+        [{"role": n["role"], "content": n["content"]} for n in anfrage["messages"]]
+    daten = {"model": modell, "messages": nachrichten, "max_tokens": anfrage.get("max_tokens", 16000)}
+    form = (anfrage.get("output_config") or {}).get("format")
+    if form and form.get("type") == "json_schema":
+        daten["response_format"] = {"type": "json_schema", "json_schema": {"name": "antwort", "schema": form["schema"], "strict": True}}
+    return daten
+
+
+def von_grok(antwort):
+    wahl = (antwort.get("choices") or [{}])[0]
+    nachricht = wahl.get("message") or {}
+    if nachricht.get("refusal"):
+        return {"stop_reason": "refusal", "content": [], "usage": {}}
+    u = antwort.get("usage") or {}
+    gelesen = (u.get("prompt_tokens_details") or {}).get("cached_tokens", 0) or 0
+    return {"stop_reason": GROK_STOP.get(wahl.get("finish_reason"), "end_turn"),
+            "content": [{"type": "text", "text": nachricht.get("content") or ""}],
+            "usage": {"input_tokens": max(0, (u.get("prompt_tokens") or 0) - gelesen), "cache_read_input_tokens": gelesen,
+                      "output_tokens": u.get("completion_tokens") or 0}}
+
 def kosten(nutzung, stufe):
     """Kosten einer Anfrage in $ aus der Token-Abrechnung (Schreiben in den Zwischenspeicher je nach Dauer)."""
+    if stufe.get("preise") is None:  # Preise unbekannt (Grok): Abrechnung im Konto des Anbieters
+        return None
     ein, aus, lesen, schreiben5, schreiben60 = stufe["preise"]
     erstellt = nutzung.get("cache_creation") or {}
     stunde = erstellt.get("ephemeral_1h_input_tokens", 0)
@@ -249,6 +306,7 @@ class ClaudeKI:
         self.akte = akte
         self.senden = senden or self._http  # im Selbsttest ersetzt
         self.gemini_senden = self._gemini_senden
+        self.grok_senden = self._grok_senden
         self._letzte = {}  # letzte Antwort-ID je Vorgang, für die Zwischenspeicher-Diagnose
 
     # --- Zugangsschlüssel ----------------------------------------------------------------
@@ -291,7 +349,81 @@ class ClaudeKI:
                 "stufen": {k: v["name"] for k, v in STUFEN.items()}, "anbieter": self.anbieter(),
                 "gemini": {"eingerichtet": bool(self.gemini_schluessel()), "endung": (self.gemini_schluessel() or "")[-4:] or None,
                            "modell": self.gemini_modell()},
+                "grok": {"eingerichtet": bool(self.grok_schluessel()), "endung": (self.grok_schluessel() or "")[-4:] or None,
+                         "modell": self.grok_modell(), "rueckfall": self.grok_rueckfall()},
                 "bereit": bool(self.gemini_schluessel() if self.anbieter() == "gemini" else s)}
+
+    # --- Grok: Schlüssel, Modell, Rückfall bei erschöpftem Gemini-Kontingent ---------------------------------
+    @property
+    def _grok_datei(self):
+        return self.store.data / "grok_schluessel"
+
+    def grok_schluessel(self):
+        try:
+            return self._grok_datei.read_text(encoding="utf-8").strip() or None
+        except OSError:
+            return None
+
+    def _einstellung(self, schluessel, vorgabe=None):
+        with closing(self.store.connect()) as db:
+            row = db.execute("SELECT wert FROM einstellung WHERE schluessel=?", (schluessel,)).fetchone()
+        return row[0] if row and row[0] not in (None, "") else vorgabe
+
+    def grok_modell(self):
+        return self._einstellung("grok_modell", GROK_STANDARD)
+
+    def grok_rueckfall(self):
+        return self._einstellung("grok_rueckfall", "1") == "1"
+
+    def grok_setzen(self, schluessel=None, modell=None, rueckfall=None):
+        if schluessel is not None:
+            schluessel = schluessel.strip()
+            if not schluessel:
+                self._grok_datei.unlink(missing_ok=True)
+            elif not re.fullmatch(r"[A-Za-z0-9._\-]{20,300}", schluessel):
+                raise ValueError("Das sieht nicht wie ein Grok-Schlüssel aus (console.x.ai → API Keys, beginnt meist mit „xai-“).")
+            else:
+                self._grok_datei.write_text(schluessel, encoding="utf-8")
+                os.chmod(self._grok_datei, 0o600)
+        with closing(self.store.connect()) as db, db:
+            if modell is not None:
+                modell = modell.strip()
+                if not re.fullmatch(r"[a-z0-9][a-z0-9.\-]{2,60}", modell):
+                    raise ValueError("Ungültiger Modellname.")
+                db.execute("INSERT OR REPLACE INTO einstellung(schluessel,wert) VALUES('grok_modell',?)", (modell,))
+            if rueckfall is not None:
+                db.execute("INSERT OR REPLACE INTO einstellung(schluessel,wert) VALUES('grok_rueckfall',?)", ("1" if rueckfall else "0",))
+        return self.status()
+
+    def grok_modelle(self):
+        schluessel = self.grok_schluessel()
+        if not schluessel:
+            raise ValueError("Bitte zuerst den Grok-Schlüssel speichern.")
+        daten = self._grok_http("GET", f"{GROK_API}/models", None, schluessel)
+        return sorted(m.get("id", "") for m in daten.get("data", []) if "grok" in m.get("id", ""))
+
+    def _grok_http(self, methode, url, daten, schluessel):
+        req = urllib.request.Request(url, data=json.dumps(daten).encode("utf-8") if daten is not None else None, method=methode,
+                                     headers={"Content-Type": "application/json", "Authorization": f"Bearer {schluessel}"})
+        try:
+            with urllib.request.urlopen(req, timeout=600) as res:
+                return json.loads(res.read().decode("utf-8"))
+        except urllib.error.HTTPError as fehler:
+            try:
+                inhalt = json.loads(fehler.read().decode("utf-8"))
+                meldung = inhalt.get("error") if isinstance(inhalt.get("error"), str) else (inhalt.get("error") or {}).get("message", "")
+            except (ValueError, OSError, AttributeError):
+                meldung = ""
+            grund = {400: f"Grok lehnt die Anfrage ab: {str(meldung)[:250]}", 401: "Der Grok-Schlüssel ist ungültig.",
+                     403: "Der Grok-Schlüssel hat keine Berechtigung (Guthaben bzw. Freischaltung bei xAI prüfen).",
+                     404: f"Dieses Grok-Modell gibt es nicht. Bitte unter Einstellungen → Grok ein Modell wählen. ({str(meldung)[:120]})",
+                     429: "Grok: Anfragegrenze oder Guthaben erreicht – bitte später erneut versuchen."}.get(fehler.code)
+            raise ValueError(grund or f"Grok meldet einen Fehler ({fehler.code}): {str(meldung)[:300]}") from None
+        except (urllib.error.URLError, TimeoutError) as fehler:
+            raise ValueError(f"Grok ist nicht erreichbar (Internetverbindung?): {getattr(fehler, 'reason', fehler)}") from None
+
+    def _grok_senden(self, anfrage, schluessel):
+        return self._grok_http("POST", f"{GROK_API}/chat/completions", anfrage, schluessel)
 
     # --- Gemini: Schlüssel (Datei wie bei Claude, nicht in der Sicherung) und Modell ------------------------
     @property
@@ -351,7 +483,16 @@ class ClaudeKI:
     def _schicken(self, anfrage, schluessel, stufe):
         if stufe["name"] != "Gemini":
             return self.senden(anfrage, schluessel)
-        antwort = self.gemini_senden(stufe["modell"], zu_gemini(anfrage), schluessel)
+        try:
+            antwort = self.gemini_senden(stufe["modell"], zu_gemini(anfrage), schluessel)
+        except GeminiFehler as fehler:
+            grok = self.grok_schluessel()
+            if fehler.code != 429 or not grok or not self.grok_rueckfall():
+                raise
+            # Gemini-Kontingent für alle Modelle erschöpft: dieselbe Anfrage an Grok
+            logging.getLogger("korrespondenz").info("Gemini-Kontingent erschöpft, weiche auf Grok aus")
+            stufe.update(name="Grok (Ausweich für Gemini)", modell=self.grok_modell(), preise=None)
+            return von_grok(self.grok_senden(zu_grok(anfrage, stufe["modell"]), grok))
         ergebnis = von_gemini(antwort)
         if antwort.get("_modell") and antwort["_modell"] != stufe["modell"]:
             stufe["name"] = "Gemini"  # Name bleibt; das tatsächlich genutzte Modell steht im Protokoll
@@ -366,32 +507,76 @@ class ClaudeKI:
                 return json.loads(res.read().decode("utf-8"))
         except urllib.error.HTTPError as fehler:
             try:
-                meldung = json.loads(fehler.read().decode("utf-8")).get("error", {}).get("message", "")
+                inhalt = json.loads(fehler.read().decode("utf-8"))
             except (ValueError, OSError):
-                meldung = ""
+                inhalt = {}
+            meldung = (inhalt.get("error") or {}).get("message", "") if isinstance(inhalt, dict) else ""
+            if fehler.code == 429:
+                warten = gemini_wartezeit(inhalt if isinstance(inhalt, dict) else {}, fehler.headers.get("Retry-After") if fehler.headers else None)
+                raise GeminiFehler("Das kostenlose Gemini-Kontingent ist erreicht"
+                                   + (f" – wieder verfügbar {uhrzeit_ab(warten)}." if warten else "."), 429, warten) from None
             if fehler.code == 400 and "API key not valid" in meldung:
                 raise GeminiFehler("Der Gemini-Schlüssel ist ungültig. Bitte in Google AI Studio prüfen und neu eintragen.", 400) from None
             grund = {400: f"Gemini lehnt die Anfrage ab: {meldung[:250]}", 403: "Der Gemini-Schlüssel ist ungültig oder nicht freigeschaltet.",
                      404: f"Dieses Gemini-Modell ist nicht verfügbar. Google meldet: {meldung[:200]}",
-                     429: "Das kostenlose Gemini-Kontingent ist für den Moment aufgebraucht – bitte in einer Minute (oder morgen) erneut versuchen.",
                      503: "Gemini ist gerade überlastet – bitte gleich erneut versuchen."}.get(fehler.code)
             raise GeminiFehler(grund or f"Gemini meldet einen Fehler ({fehler.code}): {meldung[:300]}", fehler.code) from None
         except (urllib.error.URLError, TimeoutError) as fehler:
             raise ValueError(f"Gemini ist nicht erreichbar (Internetverbindung?): {getattr(fehler, 'reason', fehler)}") from None
 
     def _gemini_senden(self, modell, anfrage, schluessel):
-        """Gewähltes Modell; ist es nicht verfügbar (404) oder überlastet (503), der Reihe nach die Ausweichmodelle."""
+        """Gewähltes Modell, sonst der Reihe nach die Ausweichmodelle:
+        - 404 (nicht verfügbar) oder 503 (überlastet): sofort das nächste Modell.
+        - 429 (Kontingent): Das Kontingent gilt je Modell. Kurze Wartezeit (Minutengrenze, ≤ 20 s): abwarten und einmal
+          wiederholen. Lange Wartezeit (Tagesgrenze): Modell bis dahin sperren und das nächste nehmen.
+        Gesperrte Modelle werden übersprungen, bis ihre Wartezeit abgelaufen ist (auch über Neustarts hinweg)."""
+        gesperrt = self._gemini_sperren()
+        jetzt = time.time()
+        reihe = [m for m in [modell] + [x for x in GEMINI_ERSATZ if x != modell] if gesperrt.get(m, 0) <= jetzt]
         letzter = None
-        for m in [modell] + [x for x in GEMINI_ERSATZ if x != modell]:
-            try:
-                antwort = self._gemini_http("POST", f"{GEMINI_API}/models/{m}:generateContent", anfrage, schluessel)
-                antwort["_modell"] = m
-                return antwort
-            except GeminiFehler as fehler:
-                if fehler.code not in (404, 503):
+        for m in reihe:
+            for versuch in range(2):
+                try:
+                    antwort = self._gemini_http("POST", f"{GEMINI_API}/models/{m}:generateContent", anfrage, schluessel)
+                    antwort["_modell"] = m
+                    return antwort
+                except GeminiFehler as fehler:
+                    letzter = fehler
+                    if fehler.code == 429 and fehler.warten and fehler.warten <= 20 and versuch == 0:
+                        self._schlafen(fehler.warten + 0.5)
+                        continue
+                    if fehler.code == 429:
+                        self._gemini_sperren(m, time.time() + (fehler.warten or 60))
+                        logging.getLogger("korrespondenz").info("Gemini: Kontingent für %s erreicht, gesperrt bis %s", m,
+                                                                uhrzeit_ab(fehler.warten or 60))
+                        break
+                    if fehler.code in (404, 503):
+                        break
                     raise
-                letzter = fehler
-        raise letzter
+        gesperrt = self._gemini_sperren()
+        if letzter and letzter.code != 429:
+            raise letzter
+        frueheste = (min(gesperrt.values()) - time.time()) if gesperrt else 60
+        raise GeminiFehler(f"Das kostenlose Gemini-Kontingent ist für alle Modelle erreicht – wieder verfügbar "
+                           f"{uhrzeit_ab(frueheste)}.", 429, frueheste)
+
+    def _schlafen(self, sekunden):
+        time.sleep(sekunden)
+
+    def _gemini_sperren(self, modell=None, bis=None):
+        """Gesperrte Modelle {name: bis (Unixzeit)} lesen bzw. eins eintragen; Abgelaufenes fällt heraus."""
+        with closing(self.store.connect()) as db, db:
+            row = db.execute("SELECT wert FROM einstellung WHERE schluessel='gemini_gesperrt'").fetchone()
+            try:
+                liste = json.loads(row[0]) if row else {}
+            except ValueError:
+                liste = {}
+            jetzt = time.time()
+            liste = {k: v for k, v in liste.items() if isinstance(v, (int, float)) and v > jetzt}
+            if modell:
+                liste[modell] = bis
+                db.execute("INSERT OR REPLACE INTO einstellung(schluessel,wert) VALUES('gemini_gesperrt',?)", (json.dumps(liste),))
+        return liste
 
     # --- Wahl der KI: Claude direkt oder ChatGPT über Export/Einfügen ------------------------
     def anbieter(self):
@@ -899,10 +1084,64 @@ def test_claude(store):
         return {"candidates": [{"content": {"parts": [{"text": "ok"}]}, "finishReason": "STOP"}]}
     ki._gemini_http = http_falsch
     assert ki._gemini_senden("gemini-alt", {}, "k")["_modell"] == GEMINI_ERSATZ[0] and len(versuche) == 2
+    # Kontingent (429): Tagesgrenze → Modell sperren und ausweichen; Minutengrenze → kurz warten und wiederholen
+    assert gemini_wartezeit({"error": {"details": [{"@type": "x.RetryInfo", "retryDelay": "72943s"}]}}) == 72943
+    versuche.clear()
+    minute = {"n": 0}
+    geschlafen = []
+    ki._schlafen = geschlafen.append
+
+    def http_kontingent(methode, url, daten, schluessel):
+        modell = url.rsplit("/", 1)[-1].split(":")[0]
+        versuche.append(modell)
+        if modell == "gemini-tag":
+            raise GeminiFehler("Kontingent", 429, 72943)
+        if modell == GEMINI_ERSATZ[0] and minute["n"] == 0:
+            minute["n"] += 1
+            raise GeminiFehler("Kontingent", 429, 5)
+        return {"candidates": [{"content": {"parts": [{"text": "ok"}]}, "finishReason": "STOP"}]}
+    ki._gemini_http = http_kontingent
+    assert ki._gemini_senden("gemini-tag", {}, "k")["_modell"] == GEMINI_ERSATZ[0]
+    assert versuche == ["gemini-tag", GEMINI_ERSATZ[0], GEMINI_ERSATZ[0]] and geschlafen == [5.5]
+    assert ki._gemini_sperren()["gemini-tag"] > time.time() + 70000
+    versuche.clear()
+    ki._gemini_senden("gemini-tag", {}, "k")
+    assert versuche == [GEMINI_ERSATZ[0]], "gesperrtes Modell wird übersprungen"
+    with closing(store.connect()) as db, db:
+        db.execute("DELETE FROM einstellung WHERE schluessel='gemini_gesperrt'")
+    # Grok als Rückfall, wenn Gemini für alle Modelle 429 meldet
+    ki.gemini_senden = lambda m, a, s: (_ for _ in ()).throw(GeminiFehler("erschöpft", 429, 70000))
+    try:
+        ki.fragen(v, d, [], "zusammenfassen")
+        raise AssertionError("ohne Grok-Schlüssel muss der Kontingentfehler ankommen")
+    except ValueError as fehler:
+        assert "Kontingent" in str(fehler) or "erschöpft" in str(fehler)
+    ki.grok_setzen("xai-Test1234567890abcdefgh", "grok-test")
+    an_grok = []
+
+    def grok_falsch(anfrage, schluessel):
+        an_grok.append((anfrage, schluessel))
+        inhalt = json.dumps({"betreff": "B", "brieftext": "Sehr geehrte …", "hinweise": ""}) if "response_format" in anfrage else "Grok sagt hallo."
+        return {"choices": [{"message": {"content": inhalt}, "finish_reason": "stop"}],
+                "usage": {"prompt_tokens": 900, "completion_tokens": 40, "prompt_tokens_details": {"cached_tokens": 600}}}
+    ki.grok_senden = grok_falsch
+    r = ki.fragen(v, d, [], "zusammenfassen")
+    g_anfrage, g_schluessel = an_grok[-1]
+    assert r["text"] == "Grok sagt hallo." and g_schluessel == "xai-Test1234567890abcdefgh" and g_anfrage["model"] == "grok-test"
+    assert g_anfrage["messages"][0]["role"] == "system" and "UNTERLAGEN" in g_anfrage["messages"][0]["content"]
+    assert r["kontext"]["stufe"].startswith("Grok") and r["kontext"]["kosten_usd"] is None and r["kontext"]["token"]["gelesen"] == 600
+    r = ki.fragen(v, d, [], "antwort")
+    assert an_grok[-1][0]["response_format"]["json_schema"]["strict"] and r["betreff"] == "B"
+    ki.grok_setzen(rueckfall=False)
+    try:
+        ki.fragen(v, d, [], "zusammenfassen")
+        raise AssertionError("abgeschalteter Rückfall")
+    except ValueError:
+        pass
+    ki.grok_setzen("", rueckfall=True)
     ki.anbieter_setzen("claude")
     ki.gemini_setzen("")
     # Erinnerung: Wiedervorlage zum Brief mit Erinnerungsdatum, Hinweis auf späteren Eingang
-    import time
     brief = akte.eintrag_anlegen(v, {"art": "entwurf", "titel": "Aufforderung", "datum": "2026-11-24", "text": "Antwort binnen 10 Tagen."})
     try:
         akte.frist_anlegen(v, {"art": "wiedervorlage", "titel": "Antwort", "faellig_am": "2026-12-04", "erinnern_am": "2026-12-05"})

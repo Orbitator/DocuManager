@@ -238,6 +238,13 @@ Teil 2 (umgesetzt, Schemaversion 7):
   Links im Standardbrowser, mailto in Mail, Zoom, keine Zurück-Wischgeste. Beenden (⌘Q, Fenster schließen oder „Beenden“)
   stoppt auch den Dienst. Lässt sich das Fenster nicht bauen, bleibt der Browser als Rückfall
   (Protokoll `Daten/Logs/fenster_bau.log`).
+- 0.29.0: **Gemini-Kontingent (429)**: Wartezeit aus `RetryInfo.retryDelay` bzw. `Retry-After`. Kurz (≤ 20 s, Minutengrenze):
+  abwarten und einmal wiederholen. Lang (Tagesgrenze): Modell bis dahin sperren (`einstellung.gemini_gesperrt`, übersteht
+  Neustarts) und auf das nächste Modell aus `GEMINI_ERSATZ` ausweichen; das Kontingent gilt je Modell. Meldung nennt die
+  Uhrzeit, ab der Gemini wieder verfügbar ist. **Grok (xAI) als Rückfall**: Ist Gemini für alle Modelle erschöpft, geht
+  dieselbe Anfrage an `api.x.ai/v1/chat/completions` (`zu_grok`/`von_grok`, Strukturausgabe über `response_format`
+  json_schema, strict). Schlüssel in `Daten/grok_schluessel` (0600), Modell wählbar (Vorgabe grok-4), Rückfall abschaltbar.
+  Kosten für Grok werden nicht geschätzt (Abrechnung im xAI-Konto).
 - 0.16: Scannen ohne Dialog. „Scannen“ scannt sofort mit dem zuletzt benutzten Scanner (`Daten/scanner.json`):
   Einzug wenn vorhanden, sonst Glas; beidseitig, wenn möglich; 300 dpi Farbe. Die Seiten werden mit PDFKit zu einem
   komprimierten PDF zusammengefügt (leere Rückseiten fallen weg) und landen im Posteingang bzw. Archiv. Nur ein kleines

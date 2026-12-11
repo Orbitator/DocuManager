@@ -54,6 +54,8 @@ Die bisherigen Schnittstellen (`/api/cases`, Dokumente, Scan, Chat) bleiben unve
 | POST `/api/mailentwurf` | `betreff`, `text`, `an`, `absender`, `dokument_ids`, optional `pdf` (Base64) und `pdf_name` → Entwurf in Apple Mail |
 | POST `/api/ki/anbieter` | `anbieter` (claude, chatgpt, gemini) |
 | POST `/api/gemini` | `schluessel` (leer = entfernen) und/oder `modell` |
+| POST `/api/grok` | `schluessel` (leer = entfernen), `modell`, `rueckfall` (true/false) |
+| POST `/api/grok/modelle` | verfügbare Grok-Modelle für den Schlüssel |
 | POST `/api/gemini/modelle` | verfügbare Gemini-Modelle für den Schlüssel |
 | GET `/api/akte/{id}/chatgpt.zip` | `dokument_id`, `aufgabe`, `vorgabe`, `bewertung_id` → ZIP mit Auftrag, Akte.md, Originalen |
 | POST `/api/akte/{id}/chatgpt/auftrag` | dieselben Angaben → `auftrag` (Text zum Einfügen) |

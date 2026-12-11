@@ -39,7 +39,7 @@ from mail_import import MailImport, migrate_5, test_mail
 
 ROOT = Path(__file__).resolve().parent
 PORT = 8765
-APP_VERSION = "DocuManager 0.28.0 · Eigenes Programmfenster ohne Browser"
+APP_VERSION = "DocuManager 0.29.0 · Gemini-Kontingent: Ausweichen, Grok als Rückfall"
 MAX_UPLOAD = 25 * 1024 * 1024
 MIN_MACOS = "14.0"
 SCHEMA_VERSION = 16
@@ -1216,6 +1216,11 @@ class Handler(BaseHTTPRequestHandler):
             elif path == "/api/gemini":  # Schlüssel und/oder Modell speichern
                 daten = json.loads(self.read_body(4000))
                 self.send_json(self.claude.gemini_setzen(daten.get("schluessel"), daten.get("modell")))
+            elif path == "/api/grok":  # Schlüssel, Modell, Rückfall ein/aus
+                daten = json.loads(self.read_body(4000))
+                self.send_json(self.claude.grok_setzen(daten.get("schluessel"), daten.get("modell"), daten.get("rueckfall")))
+            elif path == "/api/grok/modelle":
+                self.send_json({"modelle": self.claude.grok_modelle()})
             elif path == "/api/gemini/modelle":
                 self.send_json({"modelle": self.claude.gemini_modelle()})
             elif path == "/api/mailentwurf":  # Brief als E-Mail-Entwurf in Apple Mail
