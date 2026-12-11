@@ -39,7 +39,7 @@ from mail_import import MailImport, migrate_5, test_mail
 
 ROOT = Path(__file__).resolve().parent
 PORT = 8765
-APP_VERSION = "DocuManager 0.27.0 · Brief per E-Mail mit PDF"
+APP_VERSION = "DocuManager 0.28.0 · Eigenes Programmfenster ohne Browser"
 MAX_UPLOAD = 25 * 1024 * 1024
 MIN_MACOS = "14.0"
 SCHEMA_VERSION = 16

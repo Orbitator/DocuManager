@@ -60,29 +60,56 @@ cat > "$app/Contents/Info.plist" <<PLIST
 PLIST
 cat > "$app/Contents/MacOS/DocuManager" <<'LAUNCHER'
 #!/bin/zsh
-# Startet DocuManager und öffnet die Oberfläche im Browser. Läuft er schon, nur öffnen.
-# Das Programm bleibt aktiv (im Dock sichtbar), solange DocuManager läuft. Scheitert der Start, erscheint ein Hinweis.
+# Startet den lokalen DocuManager-Dienst und öffnet die Oberfläche im eigenen Programmfenster (ohne Browser).
+# Gibt es das Programmfenster nicht (konnte bei der Installation nicht gebaut werden), öffnet sich der Browser.
 ziel="$HOME/DocuManager"
+fenster="${0:A:h}/DocuManagerFenster"
 cd "$ziel" 2>/dev/null || { /usr/bin/osascript -e 'display alert "DocuManager" message "Der Ordner ~/DocuManager fehlt. Bitte DocuManager_Installieren.command erneut ausführen."'; exit 1; }
-if /usr/bin/curl -s -m 2 -o /dev/null "http://127.0.0.1:8765/api/cases"; then
+bereit() { /usr/bin/curl -s -m 2 -o /dev/null "http://127.0.0.1:8765/api/cases"; }
+melden() {
+  grund="$(tail -n 6 Daten/Logs/start.log | tr '"' "'")"
+  /usr/bin/osascript -e "display alert \"DocuManager konnte nicht starten\" message \"$grund\n\nProtokoll: ~/DocuManager/Daten/Logs/start.log\""
+}
+mkdir -p Daten/Logs
+if [[ -x "$fenster" ]]; then
+  if ! bereit; then
+    /usr/sbin/lsof -ti tcp:8765 | xargs kill 2>/dev/null
+    print "--- Start $(date '+%Y-%m-%d %H:%M:%S')" >> Daten/Logs/start.log
+    nohup /usr/bin/python3 ./app.py >> Daten/Logs/start.log 2>&1 < /dev/null &!
+    for i in {1..60}; do
+      bereit && break
+      sleep 0.5
+    done
+    bereit || { melden; exit 1; }
+  fi
+  exec "$fenster"   # eigenes Fenster; beim Beenden stoppt es auch den Dienst
+fi
+# Rückfall: Browser
+if bereit; then
   /usr/bin/open "http://127.0.0.1:8765"
   exit 0
 fi
 /usr/sbin/lsof -ti tcp:8765 | xargs kill 2>/dev/null
-mkdir -p Daten/Logs
 print "--- Start $(date '+%Y-%m-%d %H:%M:%S')" >> Daten/Logs/start.log
 /usr/bin/python3 ./app.py --open >> Daten/Logs/start.log 2>&1 < /dev/null &
 dienst=$!
 trap 'kill $dienst 2>/dev/null' TERM INT HUP
 wait $dienst
 ergebnis=$?
-if (( ergebnis != 0 && ergebnis != 143 )); then
-  grund="$(tail -n 6 Daten/Logs/start.log | tr '"' "'")"
-  /usr/bin/osascript -e "display alert \"DocuManager konnte nicht starten\" message \"$grund\n\nProtokoll: ~/DocuManager/Daten/Logs/start.log\""
-fi
+(( ergebnis != 0 && ergebnis != 143 )) && melden
 exit 0
 LAUNCHER
 chmod +x "$app/Contents/MacOS/DocuManager"
+
+# Eigenes Programmfenster (WebKit) bauen: DocuManager öffnet sich dann ohne Browser
+mkdir -p "$ziel/Daten/Logs"
+if /usr/bin/clang -fobjc-arc -O2 -mmacosx-version-min=14.0 -framework Cocoa -framework WebKit \
+     "$ziel/fenster.m" -o "$app/Contents/MacOS/DocuManagerFenster" 2> "$ziel/Daten/Logs/fenster_bau.log"; then
+  print "Eigenes Programmfenster eingerichtet (ohne Browser)."
+else
+  print "Hinweis: Das eigene Programmfenster ließ sich nicht bauen – DocuManager öffnet sich im Browser."
+  print "         Einzelheiten: ~/DocuManager/Daten/Logs/fenster_bau.log"
+fi
 
 # Symbol aus icon.svg erzeugen (falls etwas fehlt, bleibt das Standardsymbol)
 tmp="$(mktemp -d)"

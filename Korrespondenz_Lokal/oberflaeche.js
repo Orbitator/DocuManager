@@ -1810,6 +1810,7 @@ document.addEventListener('click', async ev => {
   case 'arch-del': dokEntfernen(+el.dataset.doc, +el.dataset.v, el.dataset.t); break;
   case 'beenden': modal('DocuManager beenden?', '<p style="margin:0">Die Anwendung wird beendet. Starten Sie sie wieder über das Programm „DocuManager“.</p>', async () => {
       closeModal(); try { await api('beenden', {}); } catch (e) { /* Server bereits weg */ }
+      if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.beenden) { window.webkit.messageHandlers.beenden.postMessage(1); return false; }  // eigenes Programmfenster schließen
       document.body.innerHTML = '<div style="display:grid;place-items:center;height:100vh;font:16px system-ui;color:#999;background:#111">DocuManager ist beendet. Sie können dieses Fenster schließen.</div>'; return false; }, 'Beenden'); break;
   case 'drehen': { const doc = +el.dataset.doc; try { const r = await api(`dokumente/${doc}/drehen`, {grad: +el.dataset.grad});
       for (const liste of [D.akte?.dokumente || [], D.archiv, D.inbox]) for (const x of liste) if (x.id === doc) x.drehung_manuell = r.drehung;

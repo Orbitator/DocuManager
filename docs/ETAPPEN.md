@@ -231,6 +231,13 @@ Teil 2 (umgesetzt, Schemaversion 7):
   des Absenders), Empfänger aus der Anschrift bzw. dem Adressbuch, optional der **Brief als PDF** (im Browser mit
   pdf-lib im DIN-5008-Layout erzeugt: gleiche Maße, Fettdruck, Seitenumbruch wie der Druck) und die ausgewählten Anlagen.
   „Als versendet erfassen“ verbucht dann Versandart E-Mail mit der Adresse. Gespeichert: `brief.versandweg`, `brief.email`.
+- 0.28.0: **Eigenes Programmfenster** (`fenster.m`, WebKit) statt Browser-Tab. Der Installer baut es mit clang nach
+  `DocuManager.app/Contents/MacOS/DocuManagerFenster`; der Starter startet den Dienst und wechselt per `exec` in das
+  Fenster (Name und Symbol von DocuManager im Dock, eigene Menüs). Nachgebildet: Drucken (window.print → macOS-Druckdialog,
+  auch in Brief-Fenstern), Downloads nach „Downloads“ mit Anzeige im Finder, Dateiauswahl, alert/confirm/prompt, externe
+  Links im Standardbrowser, mailto in Mail, Zoom, keine Zurück-Wischgeste. Beenden (⌘Q, Fenster schließen oder „Beenden“)
+  stoppt auch den Dienst. Lässt sich das Fenster nicht bauen, bleibt der Browser als Rückfall
+  (Protokoll `Daten/Logs/fenster_bau.log`).
 - 0.16: Scannen ohne Dialog. „Scannen“ scannt sofort mit dem zuletzt benutzten Scanner (`Daten/scanner.json`):
   Einzug wenn vorhanden, sonst Glas; beidseitig, wenn möglich; 300 dpi Farbe. Die Seiten werden mit PDFKit zu einem
   komprimierten PDF zusammengefügt (leere Rückseiten fallen weg) und landen im Posteingang bzw. Archiv. Nur ein kleines

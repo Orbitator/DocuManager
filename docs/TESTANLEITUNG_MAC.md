@@ -222,6 +222,16 @@ Erst wenn Schritt 2 bis 4 funktionieren. Die bisherige Anwendung vorher beenden.
 3. Erwartet: In Mail öffnet sich ein Entwurf mit Betreff, Brieftext und dem Brief als PDF (plus ausgewählte Anlagen).
 4. In Mail prüfen und senden.
 
+## 18. Eigenes Programmfenster (ab 0.28)
+
+1. Update installieren. Im Installationsfenster erwartet: „Eigenes Programmfenster eingerichtet (ohne Browser)“.
+   Steht dort ein Hinweis, bitte `~/DocuManager/Daten/Logs/fenster_bau.log` schicken.
+2. DocuManager starten. Erwartet: ein eigenes Fenster „DocuManager“ ohne Adressleiste und Tabs, im Dock mit
+   DocuManager-Symbol.
+3. Prüfen: ⌘C/⌘V in Feldern, Dokument importieren (Dateiauswahl), Brief **Drucken oder PDF** (macOS-Druckdialog),
+   Vorgang **Exportieren** (ZIP landet in „Downloads“), ein Paragrafen-Link öffnet sich im Browser.
+4. ⌘Q oder Fenster schließen: DocuManager beendet sich vollständig.
+
 ## Rückmeldung
 
 Bitte mitteilen:
