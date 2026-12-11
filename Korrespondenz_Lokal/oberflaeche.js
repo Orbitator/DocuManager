@@ -214,7 +214,12 @@ async function api(path, body, method) {
     headers: {'Content-Type': 'application/json', 'X-Korrespondenz': 'lokal'}, body: JSON.stringify(body || {})};
   const res = await holen('/api/' + path, opt);
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || 'Anfrage fehlgeschlagen.');
+  if (!res.ok) {
+    const fehler = new Error(data.error || 'Anfrage fehlgeschlagen.');
+    if (data.kontingent_bis) { kiSperre(data.kontingent_bis); fehler.leise = true; D.kontingentText = fehler.message; }
+    throw fehler;
+  }
+  if (data.kontext && data.kontext.gemini_wieder_ab) kiSperre(data.kontext.gemini_wieder_ab);
   return data;
 }
 async function upload(path, file) {
@@ -237,7 +242,7 @@ async function loadBase() {
   Object.assign(D, {cases: c.cases, statuses: c.statuses, groups: c.groups, ocr: c.ocr, version: c.version});
   if (c.statuses && c.statuses.length) ST_ORDER = c.statuses;
   D.inbox = (await api('posteingang')).dokumente;
-  try { D.claude = await api('claude'); } catch (_) { /* KI-Einstellung optional */ }
+  try { D.claude = await api('claude'); if (D.claude.anbieter === 'gemini') kiSperre(D.claude.gemini && D.claude.gemini.wieder_ab); } catch (_) { /* KI-Einstellung optional */ }
   D.trash = (await api('papierkorb')).eintraege;
   D.arten = (await api('eintragsarten')).arten;
   D.empfaenger = (await api('empfaenger')).empfaenger;
@@ -1415,7 +1420,28 @@ function modal(title, html, onSave, saveLabel = 'Speichern', cls = '') {
 const closeModal = () => { $('#modalroot').innerHTML = ''; modalSave = null; };
 let toastTimer;
 let toastAktion = null;
+// Unauffälliger, dauerhaft sichtbarer Hinweis, solange das Gemini-Kontingent erschöpft ist (statt großer Meldung)
+let kiSperreBis = 0, kiSperreTimer;
+function kiSperre(bisUnix) {
+  kiSperreBis = Math.max(0, bisUnix || 0) * 1000;
+  clearInterval(kiSperreTimer); kiSperreZeigen(); if (kiSperreBis > Date.now()) kiSperreTimer = setInterval(kiSperreZeigen, 30000);
+}
+function kiSperreZeigen() {
+  const el = $('#kistatus'); if (!el) return;
+  const rest = kiSperreBis - Date.now();
+  if (rest <= 0) { el.hidden = true; clearInterval(kiSperreTimer); return; }
+  const ziel = new Date(kiSperreBis), min = Math.ceil(rest / 60000), std = Math.floor(min / 60), mi = min % 60;
+  const morgen = ziel.toDateString() !== new Date().toDateString();
+  const uhr = `${morgen ? 'morgen ' : ''}${String(ziel.getHours()).padStart(2, '0')}:${String(ziel.getMinutes()).padStart(2, '0')} Uhr`;
+  const inZeit = std ? `${std} Std.${mi ? ' ' + mi + ' Min.' : ''}` : `${mi} Min.`;
+  const grok = D.claude && D.claude.grok && D.claude.grok.eingerichtet && D.claude.grok.rueckfall;
+  el.hidden = false;
+  el.innerHTML = `<span class="ks-punkt"></span>Gemini wieder ab ${uhr} · in ${inZeit}${grok ? '<br><span class="muted">bis dahin antwortet Grok</span>' : ''}`;
+  el.title = `Das kostenlose Gemini-Kontingent ist erschöpft. Wieder verfügbar ${uhr} (in ${inZeit}).`;
+}
+function kiSperreHinweisen() { const el = $('#kistatus'); if (el && !el.hidden) { el.classList.remove('blink'); void el.offsetWidth; el.classList.add('blink'); } }
 function toast(m, aktion, fn) {
+  if (m && m === D.kontingentText) { kiSperreHinweisen(); return; }  // Kontingent: statt großer Meldung kurz den Hinweis betonen
   const t = $('#toast'); t.textContent = m; toastAktion = null;
   if (aktion && fn) { toastAktion = fn; const b = document.createElement('button'); b.className = 'toastknopf'; b.dataset.act = 'toast-aktion'; b.textContent = aktion; t.append(' ', b); }
   t.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; toastAktion = null; }, aktion ? 7000 : 3800);

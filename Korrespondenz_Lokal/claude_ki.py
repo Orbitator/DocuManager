@@ -176,24 +176,56 @@ class GeminiFehler(ValueError):
         self.warten = warten  # Sekunden bis zum erneuten Versuch (bei 429 von Google genannt)
 
 
+def bis_mitternacht_pazifik(jetzt=None):
+    """Sekunden bis Mitternacht pazifischer Zeit – dann setzt Google die Tageskontingente zurück (in Deutschland 9 Uhr,
+    während der Zeitumstellungswochen 8 Uhr)."""
+    from datetime import datetime, timedelta, timezone
+    try:
+        from zoneinfo import ZoneInfo
+        zone = ZoneInfo("America/Los_Angeles")
+    except Exception:  # ohne Zeitzonendaten: pazifische Standardzeit
+        zone = timezone(timedelta(hours=-8))
+    jetzt = jetzt or datetime.now(timezone.utc)
+    lokal = jetzt.astimezone(zone)
+    morgen = (lokal + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
+    return max(60.0, (morgen - lokal).total_seconds())
+
+
 def gemini_wartezeit(fehler_json, kopf=None):
-    """Wartezeit in Sekunden aus einer 429-Antwort: RetryInfo.retryDelay (z. B. "72943s") oder Kopfzeile Retry-After."""
-    for d in (fehler_json.get("error") or {}).get("details") or []:
+    """Wartezeit in Sekunden aus einer 429-Antwort.
+    1. RetryInfo.retryDelay (z. B. "72943s") bzw. Kopfzeile Retry-After, wenn Google sie nennt.
+    2. Sonst aus QuotaFailure: Tagesgrenze („…PerDay…“) → bis Mitternacht pazifischer Zeit; Minutengrenze → 60 s.
+    3. Ohne jede Angabe: als Tagesgrenze behandeln (Minutengrenzen nennen ihre Wartezeit in der Regel)."""
+    details = (fehler_json.get("error") or {}).get("details") or []
+    for d in details:
         wert = str(d.get("retryDelay") or "")
         if re.fullmatch(r"\d+(\.\d+)?s", wert):
             return float(wert[:-1])
     try:
-        return float(kopf) if kopf else None
+        if kopf:
+            return float(kopf)
     except ValueError:
-        return None
+        pass
+    kennungen = " ".join(str(v.get("quotaId", "")) + " " + str(v.get("quotaMetric", ""))
+                         for d in details for v in d.get("violations") or [])
+    if re.search(r"per ?minute", kennungen, re.I):
+        return 60.0
+    return bis_mitternacht_pazifik()
+
+
+def dauer(sekunden):
+    """„3 Min.“, „1 Std. 5 Min.“, „19 Std. 52 Min.“ (aufgerundet auf volle Minuten)."""
+    minuten = max(1, int(-(-sekunden // 60)))
+    std, mi = divmod(minuten, 60)
+    return f"{std} Std. {mi} Min." if std and mi else f"{std} Std." if std else f"{mi} Min."
 
 
 def uhrzeit_ab(sekunden):
-    """„um 9:12 Uhr“ bzw. „morgen um 9:12 Uhr“ für eine Wartezeit ab jetzt."""
+    """„um 09:14 Uhr (in 19 Std. 52 Min.)“, bei anderem Tag „morgen um …“ bzw. „am TT.MM. um …“."""
     ziel = time.localtime(time.time() + sekunden)
     heute = time.localtime()
     tag = "" if ziel.tm_yday == heute.tm_yday else "morgen " if (ziel.tm_yday - heute.tm_yday) % 366 == 1 else time.strftime("am %d.%m. ", ziel)
-    return f"{tag}um {ziel.tm_hour}:{ziel.tm_min:02d} Uhr"
+    return f"{tag}um {ziel.tm_hour:02d}:{ziel.tm_min:02d} Uhr (in {dauer(sekunden)})"
 GEMINI_STOP = {"STOP": "end_turn", "MAX_TOKENS": "max_tokens", "SAFETY": "refusal", "RECITATION": "refusal",
                "BLOCKLIST": "refusal", "PROHIBITED_CONTENT": "refusal", "SPII": "refusal"}
 
@@ -348,7 +380,7 @@ class ClaudeKI:
         return {"eingerichtet": bool(s), "endung": s[-4:] if s else None, "stufe": self.stufe(),
                 "stufen": {k: v["name"] for k, v in STUFEN.items()}, "anbieter": self.anbieter(),
                 "gemini": {"eingerichtet": bool(self.gemini_schluessel()), "endung": (self.gemini_schluessel() or "")[-4:] or None,
-                           "modell": self.gemini_modell()},
+                           "modell": self.gemini_modell(), "wieder_ab": self.gemini_wieder_ab()},
                 "grok": {"eingerichtet": bool(self.grok_schluessel()), "endung": (self.grok_schluessel() or "")[-4:] or None,
                          "modell": self.grok_modell(), "rueckfall": self.grok_rueckfall()},
                 "bereit": bool(self.gemini_schluessel() if self.anbieter() == "gemini" else s)}
@@ -560,6 +592,14 @@ class ClaudeKI:
         raise GeminiFehler(f"Das kostenlose Gemini-Kontingent ist für alle Modelle erreicht – wieder verfügbar "
                            f"{uhrzeit_ab(frueheste)}.", 429, frueheste)
 
+    def gemini_wieder_ab(self):
+        """Unixzeit, ab der wieder ein Gemini-Modell nutzbar ist – nur wenn gerade alle gesperrt sind, sonst None."""
+        gesperrt = self._gemini_sperren()
+        reihe = [self.gemini_modell()] + [x for x in GEMINI_ERSATZ if x != self.gemini_modell()]
+        if not reihe or any(m not in gesperrt for m in reihe):
+            return None
+        return min(gesperrt[m] for m in reihe)
+
     def _schlafen(self, sekunden):
         time.sleep(sekunden)
 
@@ -764,6 +804,8 @@ class ClaudeKI:
                     aus_speicher=nutzung.get("cache_read_input_tokens", 0),
                     token={"eingabe": nutzung.get("input_tokens", 0), "gelesen": nutzung.get("cache_read_input_tokens", 0),
                            "geschrieben": nutzung.get("cache_creation_input_tokens", 0), "ausgabe": nutzung.get("output_tokens", 0)})
+        if stufe["name"].startswith("Grok"):
+            info["gemini_wieder_ab"] = self.gemini_wieder_ab()  # Hinweis in der Oberfläche, wann Gemini wieder geht
         if antwort.get("diagnostics"):
             info["diagnose"] = json.dumps(antwort["diagnostics"], ensure_ascii=False)[:500]
         logging.getLogger("korrespondenz").info("Claude %s: %s Token, Kosten %.4f $%s", aufgabe, info["token"],
@@ -1086,6 +1128,13 @@ def test_claude(store):
     assert ki._gemini_senden("gemini-alt", {}, "k")["_modell"] == GEMINI_ERSATZ[0] and len(versuche) == 2
     # Kontingent (429): Tagesgrenze → Modell sperren und ausweichen; Minutengrenze → kurz warten und wiederholen
     assert gemini_wartezeit({"error": {"details": [{"@type": "x.RetryInfo", "retryDelay": "72943s"}]}}) == 72943
+    from datetime import datetime, timezone
+    assert bis_mitternacht_pazifik(datetime(2026, 12, 11, 15, 0, tzinfo=timezone.utc)) == 17 * 3600  # 16 Uhr MEZ → 9 Uhr MEZ
+    assert gemini_wartezeit({"error": {"details": [{"violations": [{"quotaId": "GenerateRequestsPerMinutePerProjectPerModel-FreeTier"}]}]}}) == 60
+    assert gemini_wartezeit({"error": {"details": [{"violations": [{"quotaId": "GenerateRequestsPerDayPerProjectPerModel-FreeTier"}]}]}}) > 60
+    assert gemini_wartezeit({"error": {"message": "Quota exceeded"}}) > 60  # ohne Angabe: Tagesgrenze
+    assert dauer(72943) == "20 Std. 16 Min." and dauer(59) == "1 Min." and dauer(3600) == "1 Std." and dauer(400) == "7 Min."
+    assert re.search(r"um \d\d:\d\d Uhr \(in 20 Std\. 16 Min\.\)$", uhrzeit_ab(72943))
     versuche.clear()
     minute = {"n": 0}
     geschlafen = []

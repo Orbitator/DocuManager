@@ -245,6 +245,10 @@ Teil 2 (umgesetzt, Schemaversion 7):
   dieselbe Anfrage an `api.x.ai/v1/chat/completions` (`zu_grok`/`von_grok`, Strukturausgabe über `response_format`
   json_schema, strict). Schlüssel in `Daten/grok_schluessel` (0600), Modell wählbar (Vorgabe grok-4), Rückfall abschaltbar.
   Kosten für Grok werden nicht geschätzt (Abrechnung im xAI-Konto).
+- 0.29.1: Kontingent-Hinweis nennt Uhrzeit **und** Restzeit („Gemini wieder ab morgen 09:00 Uhr · in 17 Std. 4 Min.“),
+  unauffällig unten in der Seitenleiste, minütlich aktualisiert, statt großer Meldung (bei erneutem Versuch blinkt er kurz).
+  Fehlt Googles Wartezeit, wird sie bestimmt: Tagesgrenze (QuotaFailure „…PerDay…“ oder ohne Angabe) → bis Mitternacht
+  pazifischer Zeit (Zurücksetzen der Tageskontingente), Minutengrenze → 60 s. Server gibt bei 429 `kontingent_bis` mit.
 - 0.16: Scannen ohne Dialog. „Scannen“ scannt sofort mit dem zuletzt benutzten Scanner (`Daten/scanner.json`):
   Einzug wenn vorhanden, sonst Glas; beidseitig, wenn möglich; 300 dpi Farbe. Die Seiten werden mit PDFKit zu einem
   komprimierten PDF zusammengefügt (leere Rückseiten fallen weg) und landen im Posteingang bzw. Archiv. Nur ein kleines

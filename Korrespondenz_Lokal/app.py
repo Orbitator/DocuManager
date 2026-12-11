@@ -39,7 +39,7 @@ from mail_import import MailImport, migrate_5, test_mail
 
 ROOT = Path(__file__).resolve().parent
 PORT = 8765
-APP_VERSION = "DocuManager 0.29.0 · Gemini-Kontingent: Ausweichen, Grok als Rückfall"
+APP_VERSION = "DocuManager 0.29.1 · Kontingent-Hinweis mit Uhrzeit und Restzeit"
 MAX_UPLOAD = 25 * 1024 * 1024
 MIN_MACOS = "14.0"
 SCHEMA_VERSION = 16
@@ -1288,7 +1288,10 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json({"error": "Seite nicht gefunden."}, 404)
         except (ValueError, KeyError, AttributeError, TypeError) as error:
             log.info("Abgelehnt %s: %s", path, error)
-            self.send_json({"error": str(error) if isinstance(error, ValueError) else "Ungültige Eingabe."}, 400)
+            antwort = {"error": str(error) if isinstance(error, ValueError) else "Ungültige Eingabe."}
+            if getattr(error, "code", None) == 429 and getattr(error, "warten", None):
+                antwort["kontingent_bis"] = time.time() + error.warten  # für den unauffälligen Hinweis in der Oberfläche
+            self.send_json(antwort, 400)
         except (OSError, sqlite3.Error) as error:
             log.exception("Fehler bei %s", path)
             grund = getattr(error, "strerror", None) or str(error)
