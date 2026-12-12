@@ -71,6 +71,14 @@ melden() {
   /usr/bin/osascript -e "display alert \"DocuManager konnte nicht starten\" message \"$grund\n\nProtokoll: ~/DocuManager/Daten/Logs/start.log\""
 }
 mkdir -p Daten/Logs
+# Daten auf dem NAS: Mac-Helfer starten (Texterkennung, Scannen, Apple Mail) und das NAS im Fenster öffnen
+if [[ -f Daten/nas.json && -x "$fenster" ]]; then
+  nas_url="$(/usr/bin/python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["url"])' Daten/nas.json 2>/dev/null)"
+  if [[ -n "$nas_url" ]]; then
+    nohup /usr/bin/python3 ./mac_helfer.py >> Daten/Logs/mac_helfer.log 2>&1 < /dev/null &!
+    exec "$fenster" "$nas_url"
+  fi
+fi
 if [[ -x "$fenster" ]]; then
   if ! bereit; then
     /usr/sbin/lsof -ti tcp:8765 | xargs kill 2>/dev/null

@@ -2,3 +2,4 @@ Korrespondenz_Lokal/Daten/
 __pycache__/
 *.pyc
 .DS_Store
+Korrespondenz_Lokal/nas_passwort.env

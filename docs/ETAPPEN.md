@@ -341,6 +341,12 @@ Teil 2 (umgesetzt, Schemaversion 7):
   Titel stimmen. Unter `Daten/Ansicht/` entsteht eine aufrechte Ansichtsfassung (einseitige Bilder als JPEG, sonst
   PDF). Das Original bleibt unverändert und ist über „Original ungedreht“ erreichbar. Schemaversion 8 lässt
   vorhandene Scans einmalig im Hintergrund neu prüfen; scheitert das, bleibt der bisherige Text erhalten.
+- 0.30.0: **Daten auf dem NAS** für Mac und iPad. Netzbetrieb über `DOCUMANAGER_ADRESSE`/`DOCUMANAGER_PASSWORT`
+  (Anmeldeseite, Sitzungs-Cookie 30 Tage, ohne Passwort kein Start). Auf dem NAS (`docker-compose.yml`,
+  `python:3.12-slim`) werden Texterkennung, Vorschaubilder, Scannen, Apple-Mail-Abruf und Mail-Entwürfe als
+  Aufträge an den Mac-Helfer (`mac_helfer.py`) gereicht, der das NAS alle 2 s abfragt. Der Mac verbindet sich
+  unter Einstellungen → „Daten auf dem NAS“ (`Daten/nas.json`, 0600); der Starter öffnet dann das Programmfenster
+  mit der NAS-Adresse. Anleitung: `docs/NAS_EINRICHTEN.md`.
 
 Die Trennung zwischen „Vorgänge“ (echte Daten) und „Beispiele“ (Demo) entfällt. Die Ansichten aus dem
 Prototyp arbeiten mit echten Daten: Übersicht, Posteingang, Vorgangsakte mit Chronik und Vorschau,

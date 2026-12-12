@@ -169,11 +169,11 @@ class MailImport:
             raise ValueError("Mail konnte nicht gelesen werden: " + fehler.strip()[-300:])
         return json.loads(run.stdout.decode("utf-8"))
 
-    def abholen(self):
-        """Holt neue markierte E-Mails. Gibt Zähler zurück."""
+    def abholen(self, vom_mac=None):
+        """Holt neue markierte E-Mails. Gibt Zähler zurück. Im Netzbetrieb liefert der Mac-Helfer das Ergebnis (`vom_mac`)."""
         with closing(self.store.connect()) as db:
             known = {r[0] for r in db.execute("SELECT message_id FROM mail_import")}
-        ergebnis = self.runner(known, self.markierung(), MAX_JE_ABRUF)
+        ergebnis = vom_mac if vom_mac is not None else self.runner(known, self.markierung(), MAX_JE_ABRUF)
         neu, bekannt, fehler, ids = 0, 0, [], []
         for m in ergebnis.get("messages", []):
             try:

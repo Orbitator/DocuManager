@@ -12,7 +12,7 @@
 #import <Cocoa/Cocoa.h>
 #import <WebKit/WebKit.h>
 
-static NSString *const kStart = @"http://127.0.0.1:8765/";
+static NSString *kStart = @"http://127.0.0.1:8765/";  // mit Argument: Adresse des NAS (z. B. http://192.168.178.20:8765/)
 
 @interface Fenster : NSObject <NSApplicationDelegate, NSWindowDelegate, WKNavigationDelegate, WKUIDelegate,
                                WKScriptMessageHandler, WKDownloadDelegate>
@@ -27,7 +27,13 @@ static NSString *const kStart = @"http://127.0.0.1:8765/";
 @implementation Fenster
 
 - (BOOL)intern:(NSURL *)u {
-  return [u.host isEqualToString:@"127.0.0.1"] || [u.host isEqualToString:@"localhost"];
+  NSString *startHost = [NSURL URLWithString:kStart].host;
+  return [u.host isEqualToString:@"127.0.0.1"] || [u.host isEqualToString:@"localhost"] ||
+         (startHost.length && [u.host isEqualToString:startHost]);
+}
+- (BOOL)lokal {
+  NSString *h = [NSURL URLWithString:kStart].host;
+  return [h isEqualToString:@"127.0.0.1"] || [h isEqualToString:@"localhost"];
 }
 
 - (WKWebView *)ansichtMit:(WKWebViewConfiguration *)k {
@@ -148,6 +154,7 @@ static NSString *const kStart = @"http://127.0.0.1:8765/";
 
 // Beim Beenden auch den lokalen Dienst stoppen (wie „Beenden“ in der Anwendung)
 - (void)applicationWillTerminate:(NSNotification *)n {
+  if (![self lokal]) return;  // Den Dienst auf dem NAS nicht beenden
   NSMutableURLRequest *r = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:@"http://127.0.0.1:8765/api/beenden"]];
   r.HTTPMethod = @"POST";
   r.timeoutInterval = 2;
@@ -333,6 +340,10 @@ int main(int argc, const char *argv[]) {
   @autoreleasepool {
     NSApplication *app = [NSApplication sharedApplication];
     [app setActivationPolicy:NSApplicationActivationPolicyRegular];
+    if (argc > 1 && [[NSString stringWithUTF8String:argv[1]] hasPrefix:@"http"]) {
+      kStart = [NSString stringWithUTF8String:argv[1]];
+      if (![kStart hasSuffix:@"/"]) kStart = [kStart stringByAppendingString:@"/"];
+    }
     static Fenster *fenster;  // NSApplication hält den Delegate nur schwach
     fenster = [Fenster new];
     app.delegate = fenster;

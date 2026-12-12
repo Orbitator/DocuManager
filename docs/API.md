@@ -104,3 +104,19 @@ Die bisherigen Schnittstellen (`/api/cases`, Dokumente, Scan, Chat) bleiben unve
 | POST `/api/{typ}/{id}/loeschen` | Papierkorb; `typ` = vorgang, dokument, eintrag, frist, kontakt |
 | POST `/api/{typ}/{id}/wiederherstellen` | aus dem Papierkorb zurück |
 | POST `/api/{eintrag,frist}/{id}/endgueltig` | endgültig entfernen (nur aus dem Papierkorb) |
+
+## Netzbetrieb (NAS, ab 0.30)
+
+Mit `DOCUMANAGER_ADRESSE=0.0.0.0` und `DOCUMANAGER_PASSWORT` verlangt der Server eine Anmeldung:
+Browser über `/anmelden` (POST `/api/anmelden {passwort}` setzt das Cookie `dm_sitzung`), der Mac-Helfer
+über die Kopfzeile `X-Passwort`. Ohne Anmeldung: Seiten 303 nach `/anmelden`, Schnittstellen 401.
+`/api/cases` meldet `netz` (Netzbetrieb) und auf dem Mac `nas` (eingerichtete Verbindung).
+
+| Pfad | Inhalt |
+|---|---|
+| GET `/api/helfer/ocr` | Dokumente, die auf Texterkennung warten |
+| POST `/api/helfer/ocr/{id}` | Ergebnis des Mac: `pages` (Text, Methode, Drehung), optional `ansicht` (Base64) |
+| GET `/api/helfer/vorschau` | Dokumente ohne Vorschaubild; POST `/api/helfer/vorschau/{id}/{drehung}` mit JPEG-Körper |
+| GET `/api/helfer/auftraege` | Wartende Aufträge (Scan, Mail-Abruf, Mail-Entwurf, Scan-Ordner), verfallen nach 10 Min. |
+| GET `/api/helfer/mail-bekannt` | Bekannte Message-IDs und Markierungsfarbe; POST `/api/helfer/mail` liefert den Abruf |
+| POST `/api/nas` (nur Mac) | `{url, passwort}` prüft und speichert `Daten/nas.json`; `{url: ""}` trennt |

@@ -239,7 +239,7 @@ const D = {cases: [], statuses: [], groups: [], akte: null, inbox: [], fristen: 
 
 async function loadBase() {
   const c = await api('cases');
-  Object.assign(D, {cases: c.cases, statuses: c.statuses, groups: c.groups, ocr: c.ocr, version: c.version});
+  Object.assign(D, {cases: c.cases, statuses: c.statuses, groups: c.groups, ocr: c.ocr, version: c.version, netz: !!c.netz, nas: c.nas || null});
   if (c.statuses && c.statuses.length) ST_ORDER = c.statuses;
   D.inbox = (await api('posteingang')).dokumente;
   try { D.claude = await api('claude'); if (D.claude.anbieter === 'gemini') kiSperre(D.claude.gemini && D.claude.gemini.wieder_ab); } catch (_) { /* KI-Einstellung optional */ }
@@ -1405,6 +1405,12 @@ function vSettings() {
     <div><button class="btn" data-act="mail-get">${I('mail')}Jetzt aus Mail holen</button></div></div>
    <div class="panel stack"><h2>Scannen</h2><p style="margin:0">Erscheint Ihr Scanner im Scan-Dialog nicht, scannen Sie mit „Digitale Bilder“ von macOS oder der Software des Herstellers in diesen Ordner. Neue Dateien darin kommen nach wenigen Sekunden in den Posteingang und werden danach in „Übernommen“ verschoben.</p>
     <div class="src">${esc(D.scanordner ? D.scanordner.pfad : '')}</div><div><button class="btn" data-act="scan-folder">Ordner im Finder öffnen</button></div></div>
+   ${D.netz ? '' : `<div class="panel stack"><h2>Daten auf dem NAS</h2>
+    <p style="margin:0">Liegt DocuManager auf Ihrem NAS, öffnet dieser Mac nach dem Verbinden beim Start die Daten vom NAS. Der Mac übernimmt dann für das NAS Texterkennung, Scannen, das Holen aus Apple Mail und E-Mail-Entwürfe (solange er eingeschaltet ist).</p>
+    ${D.nas ? `<p style="margin:0">${I('check')} Verbunden mit <code>${esc(D.nas.url)}</code> – wirksam beim nächsten Start von DocuManager.</p><div><button class="btn ghost" data-act="nas-trennen">Verbindung trennen</button></div>`
+      : `<div class="cz-zeile"><label>Adresse des NAS<input id="nasurl" class="inp" placeholder="http://192.168.178.20:8765"></label><label>Passwort<input id="naspw" class="inp" type="password" autocomplete="off"></label></div>
+    <div><button class="btn" data-act="nas-verbinden">Verbindung prüfen und speichern</button></div>`}
+    <p class="muted" style="margin:0;font-size:12.5px">Vorher Ihre Daten übertragen: hier „Sicherung erstellen“, dann am NAS unter Einstellungen → „Sicherung wiederherstellen …“ diese Datei hochladen.</p></div>`}
    <div class="panel stack"><h2>Datensicherung</h2><p style="margin:0">Eine Sicherung enthält Datenbank, alle Originale und Chat-Anlagen sowie eine Prüfliste. Es gibt immer nur eine Sicherungsdatei: Eine neue ersetzt die vorige. Sie liegt in <code>Daten/Sicherungen</code>; laden Sie sie herunter und kopieren Sie sie auf ein NAS oder einen externen Datenträger.</p>
     <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" data-act="backup">Sicherung erstellen</button><button class="btn" data-act="restore-file">${I('restore')}Sicherung wiederherstellen …</button></div>
     ${D.sicherungen && D.sicherungen.length ? `<ul class="mini">${D.sicherungen.map(b => `<li><span>${esc(b.name.replace('Korrespondenz-Sicherung_', '').replace('.zip', '').replace('_', ' '))} <span class="muted">· ${groesse(b.groesse)}</span></span><span style="display:flex;gap:6px"><button class="btn sm ghost" data-act="backup-check" data-name="${esc(b.name)}">Prüfen</button><button class="btn sm ghost" data-act="restore-list" data-name="${esc(b.name)}">Wiederherstellen</button><a class="btn sm" href="/api/sicherungen/${esc(b.name)}">Herunterladen</a></span></li>`).join('')}</ul>` : '<p class="muted" style="margin:0">Noch keine Sicherung.</p>'}
@@ -2001,6 +2007,9 @@ document.addEventListener('click', async ev => {
   case 'grok-modell-save': await act(async () => { D.claude = await api('grok', {modell: val('grokmodell')}); }, 'Modell gespeichert.'); break;
   case 'grok-modelle': try { const r = await api('grok/modelle', {}); $('#grokliste').innerHTML = r.modelle.map(m => `<option value="${esc(m)}">`).join('');
       toast(r.modelle.length ? `${r.modelle.length} Modelle verfügbar – im Feld „Modell“ auswählen.` : 'Keine Modelle gefunden.'); $('#grokmodell').focus(); } catch (e) { toast(e.message); } break;
+  case 'nas-verbinden': await act(async () => { const r = await api('nas', {url: val('nasurl'), passwort: val('naspw')}); D.nas = r.nas; },
+      'Verbunden. Beim nächsten Start öffnet DocuManager die Daten vom NAS.'); break;
+  case 'nas-trennen': await act(async () => { await api('nas', {url: ''}); D.nas = null; }, 'Verbindung zum NAS getrennt. Beim nächsten Start gelten wieder die Daten auf diesem Mac.'); break;
   case 'gemini-key': D.claude.gemini.eingerichtet = false; await render(); $('#geminikey')?.focus(); break;
   case 'gemini-key-save': await act(async () => { D.claude = await api('gemini', {schluessel: val('geminikey')}); }, 'Gemini-Schlüssel gespeichert.'); break;
   case 'gemini-key-del': await act(async () => { D.claude = await api('gemini', {schluessel: ''}); }, 'Gemini-Schlüssel entfernt.'); break;
@@ -2117,6 +2126,7 @@ async function mailHolen(insArchiv) {
   try {
     let gesamt = 0, r;
     do { r = await api('mail/abholen', insArchiv ? {ziel: 'archiv'} : {}); gesamt += r.neu; } while (r.weitere && r.neu);
+    if (r.helfer) { toast(r.meldung); return; }  // NAS-Betrieb: Der Mac holt die E-Mails
     if (insArchiv) { toast(gesamt ? `${gesamt} E-Mail${gesamt === 1 ? '' : 's'} samt Anlagen im Archiv abgelegt.` : 'Keine neuen markierten E-Mails.'); await render(); return; }
     toast(gesamt ? `${gesamt} neue E-Mail${gesamt === 1 ? '' : 's'} übernommen${r.fehler.length ? ' · ' + r.fehler.join(' · ') : ''}` : 'Keine neuen markierten E-Mails. Bereits übernommene werden nicht erneut geholt.');
     if (location.hash !== '#posteingang') location.hash = 'posteingang'; else await render();
@@ -2125,6 +2135,7 @@ async function mailHolen(insArchiv) {
 async function scan(insArchiv, direkt) {
   try {
     const job = await api(insArchiv ? 'archiv/scan' : 'posteingang/scan', {direkt: !!direkt});
+    if (job.helfer) { toast(job.meldung); return; }  // NAS-Betrieb: Der Mac scannt, der Scan erscheint danach von selbst
     toast(direkt ? 'Scanner wird gestartet … Das Dokument landet danach von selbst im ' + (insArchiv ? 'Archiv.' : 'Posteingang.') : 'Scannen Sie im Scan-Dialog; der Scan wird danach automatisch übernommen.');
     let r; do { await new Promise(res => setTimeout(res, 1200)); r = await api(`scans/${job.id}/poll`, {}); } while (r.state === 'open');
     if (r.state === 'digitale-bilder') {

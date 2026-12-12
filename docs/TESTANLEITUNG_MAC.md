@@ -232,6 +232,19 @@ Erst wenn Schritt 2 bis 4 funktionieren. Die bisherige Anwendung vorher beenden.
    Vorgang **Exportieren** (ZIP landet in „Downloads“), ein Paragrafen-Link öffnet sich im Browser.
 4. ⌘Q oder Fenster schließen: DocuManager beendet sich vollständig.
 
+## 19. Daten auf dem NAS (ab 0.30)
+
+Einrichtung nach `docs/NAS_EINRICHTEN.md`. Danach prüfen:
+
+1. Mac: Einstellungen → „Daten auf dem NAS“ → falsches Passwort → erwartet „Das NAS lehnt das Passwort ab.“
+   Richtiges Passwort → „Verbunden …“.
+2. DocuManager neu starten. Erwartet: Fenster zeigt die Daten vom NAS (Einstellungen ohne Punkt „Daten auf dem NAS“).
+   `~/DocuManager/Daten/Logs/mac_helfer.log` enthält „Verbunden mit http://…“ ohne Fehler.
+3. iPad: ein Foto/PDF hochladen. Erwartet: Nach wenigen Sekunden (Mac läuft) erscheinen Titel und Text.
+4. iPad: Scannen auslösen. Erwartet: Hinweis, der Mac scannt; das Dokument erscheint danach im Posteingang.
+5. iPad: E-Mails holen. Erwartet: Hinweis, der Mac holt; markierte Mails erscheinen danach.
+6. Mac-Fenster schließen (⌘Q). Erwartet: DocuManager auf dem NAS läuft weiter (iPad lädt weiterhin).
+
 ## Rückmeldung
 
 Bitte mitteilen:

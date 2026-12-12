@@ -39,7 +39,31 @@ from mail_import import MailImport, migrate_5, test_mail
 
 ROOT = Path(__file__).resolve().parent
 PORT = 8765
-APP_VERSION = "DocuManager 0.29.1 · Kontingent-Hinweis mit Uhrzeit und Restzeit"
+# Betrieb auf dem NAS (Docker): Adresse 0.0.0.0, Anmeldung mit Passwort, Texterkennung und Mac-Funktionen durch den Mac
+ADRESSE = os.environ.get("DOCUMANAGER_ADRESSE", "127.0.0.1")
+PASSWORT = os.environ.get("DOCUMANAGER_PASSWORT") or None
+NETZ = ADRESSE != "127.0.0.1"
+FERN = os.environ.get("DOCUMANAGER_FERN", "0" if sys.platform == "darwin" else "1") == "1"  # Texterkennung/Scan/Mail über den Mac-Helfer
+LOGIN_SEITE = """<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="DocuManager">
+<title>DocuManager – Anmelden</title><style>
+body{margin:0;min-height:100vh;display:grid;place-items:center;background:#f6f7fb;font:16px -apple-system,system-ui,sans-serif;color:#171b2c}
+form{background:#fff;border:1px solid #dde1ec;border-radius:14px;padding:28px;width:min(340px,90vw);display:flex;flex-direction:column;gap:12px}
+input{font:inherit;padding:10px 12px;border:1px solid #c6ccdc;border-radius:8px}button{font:inherit;padding:10px;border:0;border-radius:8px;background:#2f4bd0;color:#fff}
+p{margin:0;color:#b4233c;min-height:1.2em;font-size:14px}h1{margin:0 0 4px;font-size:20px}
+@media (prefers-color-scheme:dark){body{background:#10131c;color:#e6e9f3}form{background:#171b27;border-color:#283044}input{background:#10131c;color:#e6e9f3;border-color:#38415a}}
+</style></head><body><form id="f"><h1>DocuManager</h1><input id="pw" type="password" placeholder="Passwort" autocomplete="current-password" autofocus>
+<button>Anmelden</button><p id="m"></p></form><script>
+document.getElementById('f').onsubmit = async e => { e.preventDefault();
+  const r = await fetch('/api/anmelden', {method: 'POST', headers: {'Content-Type': 'application/json', 'X-Korrespondenz': 'lokal'},
+    body: JSON.stringify({passwort: document.getElementById('pw').value})});
+  if (r.ok) location.href = '/'; else document.getElementById('m').textContent = 'Passwort falsch.'; };
+</script></body></html>"""
+
+
+def sitzungs_token():
+    return hashlib.sha256(("documanager-sitzung:" + (PASSWORT or "")).encode()).hexdigest()
+APP_VERSION = "DocuManager 0.30.0 · Daten auf dem NAS (Mac und iPad)"
 MAX_UPLOAD = 25 * 1024 * 1024
 MIN_MACOS = "14.0"
 SCHEMA_VERSION = 16
@@ -620,6 +644,68 @@ class Store:
             return [], "Texterkennung fehlgeschlagen", f"{type(error).__name__}: {error}"
 
     # --- Warteschlange der Texterkennung -------------------------------------------------
+    # --- Texterkennung durch den Mac-Helfer (Netzbetrieb) ----------------------------------------------
+    fern = False
+
+    def fern_wartend(self):
+        """Dokumente, die der Mac erkennen soll: Nummer, Dateiendung, Fingerabdruck."""
+        with closing(self.connect()) as db:
+            return [{"id": r["id"], "endung": Path(r["dateipfad"]).suffix, "sha256": r["sha256"]} for r in db.execute(
+                "SELECT id,dateipfad,sha256 FROM dokument WHERE ocr_status IN (?,?) AND geloescht_am IS NULL ORDER BY id LIMIT 20",
+                (OCR_WAITING, OCR_RUNNING)) if Path(r["dateipfad"]).suffix != ".docx"]
+
+    def fern_ergebnis(self, doc_id, daten):
+        """Ergebnis vom Mac übernehmen: Seiten, Status, ggf. aufrecht gedrehte Ansicht (Base64)."""
+        import base64
+        row = self.document(doc_id)
+        if not row:
+            raise ValueError("Dokument nicht gefunden.")
+        ansicht = None
+        if daten.get("ansicht"):
+            inhalt = base64.b64decode(daten["ansicht"])
+            endung = ".pdf" if inhalt.startswith(b"%PDF") else ".jpg" if inhalt.startswith(b"\xff\xd8") else None
+            if endung:
+                self.ansicht.mkdir(exist_ok=True)
+                ansicht = row["sha256"] + endung
+                (self.ansicht / ansicht).write_bytes(inhalt)
+        seiten = []
+        for i, p in enumerate(daten.get("pages") or [], 1):  # Form wie vom Texterkennungs-Helfer, Zeilen notfalls aus dem Text
+            text = str(p.get("text") or "")
+            seiten.append({"number": int(p.get("number") or i), "method": str(p.get("method") or "ocr")[:20], "text": text,
+                           "rotation": int(p.get("rotation") or 0),
+                           "lines": p.get("lines") or [{"text": z} for z in text.splitlines() if z.strip()]})
+        self._set_ocr_result(doc_id, seiten, str(daten.get("status") or "OCR abgeschlossen")[:200],
+                             (str(daten["error"])[:2000] if daten.get("error") else None), ansicht)
+        if self.nach_texterkennung:
+            try:
+                self.nach_texterkennung(doc_id)
+            except Exception:
+                log.exception("Nachbearbeitung nach der Texterkennung für Dokument %s fehlgeschlagen.", doc_id)
+
+    def fern_vorschau_fehlt(self):
+        """Dokumente ohne Vorschaubild in der aktuellen Drehung (die neuesten 200)."""
+        fehlt = []
+        with closing(self.connect()) as db:
+            zeilen = db.execute("""SELECT d.id, d.sha256, d.dateipfad, d.drehung_manuell, d.mime,
+                (SELECT drehung FROM dokumentseite s WHERE s.dokument_id=d.id ORDER BY nummer LIMIT 1) AS seite
+                FROM dokument d WHERE d.geloescht_am IS NULL AND d.ocr_status NOT IN (?,?) ORDER BY d.id DESC LIMIT 200""",
+                                (OCR_WAITING, OCR_RUNNING)).fetchall()
+        for r in zeilen:
+            if r["mime"] == "message/rfc822":
+                continue
+            drehung = ((int(r["seite"] or 0)) + int(r["drehung_manuell"] or 0)) % 360
+            if not (self.data / "Vorschau" / f"{r['sha256']}-{drehung}.jpg").is_file():
+                fehlt.append({"id": r["id"], "drehung": drehung, "endung": Path(r["dateipfad"]).suffix})
+        return fehlt
+
+    def fern_vorschau(self, doc_id, drehung, jpeg):
+        row = self.document(doc_id)
+        if not row or not jpeg.startswith(b"\xff\xd8"):
+            raise ValueError("Vorschaubild ungültig.")
+        ziel = self.data / "Vorschau" / f"{row['sha256']}-{drehung % 360}.jpg"
+        ziel.parent.mkdir(exist_ok=True)
+        ziel.write_bytes(jpeg)
+
     def pending_documents(self):
         with closing(self.connect()) as db:
             return [row["id"] for row in db.execute(
@@ -654,6 +740,11 @@ class Store:
     def process_document(self, doc_id):
         row = self.document(doc_id)
         if not row or row["ocr_status"] not in (OCR_WAITING, OCR_RUNNING):
+            return
+        if self.fern and Path(row["dateipfad"]).suffix != ".docx":  # erkennt der Mac-Helfer (fern_ergebnis)
+            if row["ocr_status"] == OCR_RUNNING:
+                with closing(self.connect()) as db, db:
+                    db.execute("UPDATE dokument SET ocr_status=? WHERE id=?", (OCR_WAITING, doc_id))
             return
         with closing(self.connect()) as db, db:
             db.execute("UPDATE dokument SET ocr_status=? WHERE id=?", (OCR_RUNNING, doc_id))
@@ -949,6 +1040,69 @@ class Handler(BaseHTTPRequestHandler):
     def send_json(self, value, status=200):
         self.send_bytes(status, "application/json; charset=utf-8", json.dumps(value, ensure_ascii=False).encode())
 
+    # --- Mac-Helfer im Netzbetrieb: Auftragsliste und Ergebnisse -------------------------------------------
+    helfer_liste = []
+    helfer_sperre = Lock()
+
+    @classmethod
+    def helfer_auftrag(cls, auftrag):
+        with cls.helfer_sperre:
+            cls.helfer_liste.append(dict(auftrag, zeit=time.time()))
+
+    @classmethod
+    def helfer_holen(cls):
+        with cls.helfer_sperre:  # Aufträge älter als 10 Minuten verfallen (Mac war aus)
+            jetzt = time.time()
+            liste = [a for a in cls.helfer_liste if jetzt - a["zeit"] < 600]
+            cls.helfer_liste = []
+        return liste
+
+    def helfer_post(self, path):
+        if match := re.fullmatch(r"/api/helfer/ocr/(\d+)", path):  # Ergebnis der Texterkennung vom Mac
+            daten = json.loads(self.read_body(200_000_000))
+            self.store.fern_ergebnis(int(match[1]), daten)
+            self.send_json({"ok": True})
+        elif match := re.fullmatch(r"/api/helfer/vorschau/(\d+)/(\d+)", path):  # Vorschaubild (JPEG) vom Mac
+            self.store.fern_vorschau(int(match[1]), int(match[2]), self.read_body(5_000_000))
+            self.send_json({"ok": True})
+        elif path == "/api/helfer/mail":  # vom Mac gelesene E-Mails übernehmen
+            ergebnis = json.loads(self.read_body(400_000_000))
+            with self.mail_lock:
+                self.send_json(self.mail.abholen(ergebnis))
+        else:
+            self.send_json({"error": "Unbekannter Helfer-Aufruf."}, 404)
+
+    def nas_verbindung(self):
+        """Auf dem Mac: eingerichtete NAS-Verbindung (ohne Passwort) oder None."""
+        datei = self.store.data / "nas.json"
+        try:
+            return {"url": json.loads(datei.read_text(encoding="utf-8"))["url"]}
+        except (OSError, ValueError, KeyError):
+            return None
+
+    def nas_speichern(self, daten):
+        import urllib.error
+        import urllib.request
+        datei = self.store.data / "nas.json"
+        url = str(daten.get("url") or "").strip().rstrip("/")
+        if not url:
+            datei.unlink(missing_ok=True)
+            return {"nas": None}
+        if not re.fullmatch(r"http://[A-Za-z0-9.\-]+(:\d{2,5})?", url):
+            raise ValueError("Adresse wie http://192.168.178.20:8765 angeben.")
+        passwort = str(daten.get("passwort") or "")
+        try:  # Verbindung und Passwort prüfen, bevor gespeichert wird
+            req = urllib.request.Request(url + "/api/helfer/ocr", headers={"X-Passwort": passwort})
+            with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(req, timeout=8) as res:
+                res.read()
+        except urllib.error.HTTPError as fehler:
+            raise ValueError("Das NAS lehnt das Passwort ab." if fehler.code == 401 else f"Das NAS antwortet mit Fehler {fehler.code}.") from None
+        except (urllib.error.URLError, OSError) as fehler:
+            raise ValueError(f"Das NAS ist unter {url} nicht erreichbar ({getattr(fehler, 'reason', fehler)}).") from None
+        datei.write_text(json.dumps({"url": url, "passwort": passwort}), encoding="utf-8")
+        os.chmod(datei, 0o600)
+        return {"nas": {"url": url}}
+
     def ins_archiv(self, doc_id):
         if self.akte.posteingang_id_von(doc_id):
             self.akte.zuordnen(doc_id, {"ablage": True})
@@ -987,11 +1141,36 @@ class Handler(BaseHTTPRequestHandler):
             raise ValueError("Übertragung unvollständig.")
         return raw
 
+    def angemeldet(self):
+        """Im Netzbetrieb: Sitzungs-Cookie (Browser, iPad) oder Kopfzeile X-Passwort (Mac-Helfer)."""
+        if not PASSWORT:
+            return True
+        kopf = self.headers.get("X-Passwort") or ""
+        if kopf and secrets.compare_digest(kopf.encode(), PASSWORT.encode()):
+            return True
+        for teil in (self.headers.get("Cookie") or "").split(";"):
+            name, _, wert = teil.strip().partition("=")
+            if name == "dm_sitzung" and secrets.compare_digest(wert.encode(), sitzungs_token().encode()):
+                return True
+        return False
+
     def permitted(self):
-        if self.headers.get("Host") != self.host:
-            self.send_json({"error": "Die Anwendung ist nur über die lokale Adresse erreichbar."}, 403)
-            return False
-        return True
+        if not NETZ:
+            if self.headers.get("Host") != self.host:
+                self.send_json({"error": "Die Anwendung ist nur über die lokale Adresse erreichbar."}, 403)
+                return False
+            return True
+        pfad = urlsplit(self.path).path
+        if pfad in ("/anmelden", "/api/anmelden") or self.angemeldet():
+            return True
+        if self.command == "GET" and not pfad.startswith("/api/"):
+            self.send_response(303)
+            self.send_header("Location", "/anmelden")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+        else:
+            self.send_json({"error": "Bitte anmelden."}, 401)
+        return False
 
     def do_GET(self):
         if not self.permitted():
@@ -1011,9 +1190,21 @@ class Handler(BaseHTTPRequestHandler):
             name, mime = static[path]
             self.send_bytes(200, mime, (ROOT / name).read_bytes())
         elif path == "/api/cases":
-            self.send_json({"cases": self.store.list_cases(), "statuses": self.akte.statusliste(), "groups": self.store.groups(),
+            self.send_json({"netz": NETZ, "nas": self.nas_verbindung(), "cases": self.store.list_cases(), "statuses": self.akte.statusliste(), "groups": self.store.groups(),
                             "ocr": bool(self.store.ocr and self.store.ocr.is_file()),
                             "ocr_loading": not self.store.ocr_ready.is_set(), "version": APP_VERSION})
+        elif path == "/anmelden":
+            self.send_bytes(200, "text/html; charset=utf-8", LOGIN_SEITE.encode())
+        elif path == "/api/helfer/ocr":  # Mac-Helfer: Dokumente, die auf Texterkennung warten
+            self.send_json({"dokumente": self.store.fern_wartend()})
+        elif path == "/api/helfer/vorschau":  # Mac-Helfer: fehlende Vorschaubilder
+            self.send_json({"dokumente": self.store.fern_vorschau_fehlt()})
+        elif path == "/api/helfer/auftraege":  # Mac-Helfer: Scannen, Mail holen, Mail-Entwurf …
+            self.send_json({"auftraege": Handler.helfer_holen()})
+        elif path == "/api/helfer/mail-bekannt":
+            with closing(self.store.connect()) as db:
+                bekannt = [r[0] for r in db.execute("SELECT message_id FROM mail_import")]
+            self.send_json({"bekannt": bekannt, "markierung": self.mail.markierung()})
         elif path == "/api/claude":
             self.send_json(self.claude.status() if self.claude else {"eingerichtet": False})
         elif path == "/api/scanordner":
@@ -1125,11 +1316,29 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         if not self.permitted():
             return
-        if self.headers.get("X-Korrespondenz") != "lokal" or self.headers.get("Origin") not in {None, "http://" + self.host}:
+        erlaubt = {None, "http://" + self.host} | ({"http://" + (self.headers.get("Host") or "")} if NETZ else set())
+        if self.headers.get("X-Korrespondenz") != "lokal" or self.headers.get("Origin") not in erlaubt:
             self.send_json({"error": "Unzulässige Anfrage."}, 403)
             return
         path = urlsplit(self.path).path
         try:
+            if path == "/api/anmelden":
+                eingabe = str(json.loads(self.read_body(4000)).get("passwort") or "")
+                if not PASSWORT or not secrets.compare_digest(eingabe.encode(), PASSWORT.encode()):
+                    time.sleep(1)  # erschwert Durchprobieren
+                    self.send_json({"error": "Passwort falsch."}, 401)
+                    return
+                koerper = b'{"ok": true}'
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(koerper)))
+                self.send_header("Set-Cookie", f"dm_sitzung={sitzungs_token()}; Path=/; Max-Age=2592000; HttpOnly; SameSite=Strict")
+                self.end_headers()
+                self.wfile.write(koerper)
+                return
+            if path.startswith("/api/helfer/"):
+                self.helfer_post(path)
+                return
             if path == "/api/chat/preview":
                 body = self.read_body(MAX_EXPORT)
                 with self.chat_lock:
@@ -1194,6 +1403,11 @@ class Handler(BaseHTTPRequestHandler):
                     self.akte.zuordnen(doc_id, {"ablage": True})
                     self.akte.ablage_nachtragen(doc_id)
                 self.send_json({"id": doc_id, "created": created}, 201 if created else 200)
+            elif path == "/api/mail/abholen" and FERN:
+                ziel = json.loads(self.read_body(4000)).get("ziel") if self.headers.get("Content-Length", "0") != "0" else None
+                Handler.helfer_auftrag({"art": "mail", "ziel": ziel})
+                self.send_json({"helfer": True, "neu": 0, "fehler": [], "weitere": False,
+                                "meldung": "Der Mac holt die markierten E-Mails aus Apple Mail – sie erscheinen gleich im Posteingang."})
             elif path == "/api/mail/abholen":
                 ziel = json.loads(self.read_body(4000)).get("ziel") if self.headers.get("Content-Length", "0") != "0" else None
                 with self.mail_lock:  # ein Abruf zur Zeit
@@ -1223,11 +1437,16 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json({"modelle": self.claude.grok_modelle()})
             elif path == "/api/gemini/modelle":
                 self.send_json({"modelle": self.claude.gemini_modelle()})
+            elif path == "/api/mailentwurf" and FERN:  # im Netzbetrieb öffnet der Mac den Entwurf
+                Handler.helfer_auftrag({"art": "mailentwurf", "daten": json.loads(self.read_body(30_000_000))})
+                self.send_json({"helfer": True, "ok": True})
             elif path == "/api/mailentwurf":  # Brief als E-Mail-Entwurf in Apple Mail
                 daten = json.loads(self.read_body(400_000))
                 self.send_json(MailEntwurf(self.store).oeffnen(daten.get("betreff"), daten.get("text"), daten.get("an"),
                                                                 daten.get("dokument_ids") or [], (daten.get("absender") or "").splitlines(),
                                                                 daten.get("pdf"), daten.get("pdf_name") or "Brief"))
+            elif path == "/api/nas":  # Mac: Verbindung zum NAS prüfen und speichern (leer = trennen)
+                self.send_json(self.nas_speichern(json.loads(self.read_body(4000))))
             elif path == "/api/ki/anbieter":
                 self.send_json(self.claude.anbieter_setzen(json.loads(self.read_body(4000)).get("anbieter")))
             elif path == "/api/chatgpt/uebernehmen":  # eingefügte Antwort aus ChatGPT
@@ -1253,6 +1472,9 @@ class Handler(BaseHTTPRequestHandler):
                 if self.server_ref:
                     log.info("Beendet über die Oberfläche.")
                     Thread(target=self.server_ref.shutdown, daemon=True).start()
+            elif path == "/api/scanordner/oeffnen" and FERN:
+                Handler.helfer_auftrag({"art": "scanordner"})
+                self.send_json({"helfer": True, "pfad": "Ordner „DocuManager Scans“ auf dem Mac"})
             elif path == "/api/scanordner/oeffnen":
                 ordner = self.scanordner.ordner if self.scanordner else SCAN_ORDNER
                 ordner.mkdir(parents=True, exist_ok=True)
@@ -1262,6 +1484,10 @@ class Handler(BaseHTTPRequestHandler):
             elif path == "/api/mail/markierung":
                 self.mail.markierung_setzen(int(json.loads(self.read_body(4000))["markierung"]))
                 self.send_json({"ok": True})
+            elif path in ("/api/posteingang/scan", "/api/archiv/scan") and FERN:
+                daten = json.loads(self.read_body(4000)) if self.headers.get("Content-Length", "0") != "0" else {}
+                Handler.helfer_auftrag({"art": "scan", "archiv": path == "/api/archiv/scan", "direkt": bool(daten.get("direkt"))})
+                self.send_json({"helfer": True, "meldung": "Der Scanner wird am Mac gestartet – der Scan erscheint danach von selbst."}, 201)
             elif path in ("/api/posteingang/scan", "/api/archiv/scan"):  # Archiv: Scans direkt ins Archiv
                 daten = json.loads(self.read_body(4000)) if self.headers.get("Content-Length", "0") != "0" else {}
                 self.send_json({"id": self.scanner.start(None, archiv=path == "/api/archiv/scan",
@@ -1418,6 +1644,75 @@ def build_scanner():
     # Rückfall: Lässt sich der neue Helfer nicht bauen, bleibt wenigstens der bewährte Scan-Dialog nutzbar.
     log.warning("Neuer Scan-Helfer nicht baubar, nutze den bisherigen Scan-Dialog.")
     return build_helper("korrespondenz-scanner-alt", ROOT / "scanner_alt.m", befehl, 120)
+
+
+def test_netzbetrieb(folder):
+    """NAS-Betrieb: Anmeldung, Texterkennung und Aufträge über den Mac-Helfer."""
+    global NETZ, PASSWORT, FERN
+    import urllib.error
+    import urllib.request
+    gesichert = (NETZ, PASSWORT, FERN, Handler.host, Handler.store, Handler.akte, Handler.mail)
+    nas = Store(folder / "NAS", None)
+    nas.fern = True
+    vid = nas.create_case("NAS-Test", "Anderes", "")
+    doc, _ = nas.import_document(vid, "Scan.pdf", b"%PDF-1.4\nNAS")
+    nas.process_pending()
+    assert nas.document(doc)["ocr_status"] == OCR_WAITING, "im Fernbetrieb erkennt der Mac"
+    assert [d["id"] for d in nas.fern_wartend()] == [doc]
+    import base64
+    nas.fern_ergebnis(doc, {"pages": [{"number": 1, "method": "ocr", "text": "Betreff: Vom Mac erkannt", "rotation": 180}],
+                            "status": "OCR abgeschlossen", "ansicht": base64.b64encode(b"%PDF-1.4\naufrecht").decode()})
+    assert nas.document(doc)["ocr_status"] == "OCR abgeschlossen" and nas.pages(doc)[0]["text"].startswith("Betreff")
+    assert nas.document(doc)["ansicht"] and not nas.fern_wartend()
+    fehlt = nas.fern_vorschau_fehlt()
+    assert fehlt and fehlt[0]["id"] == doc and fehlt[0]["drehung"] == 180
+    nas.fern_vorschau(doc, 180, b"\xff\xd8\xff\xe0jpeg")
+    assert not nas.fern_vorschau_fehlt() and nas.vorschaubild(doc).startswith(b"\xff\xd8")
+    NETZ, PASSWORT, FERN = True, "geheim-123", True
+    Handler.store, Handler.akte, Handler.mail = nas, Akte(nas), MailImport(nas)
+    server = LocalServer(("127.0.0.1", 0), Handler)
+    basis = f"http://127.0.0.1:{server.server_address[1]}"
+    Thread(target=server.serve_forever, daemon=True).start()
+    oeffner = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+    class KeinUmleiten(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, *a, **k):
+            return None
+    ohne_umleiten = urllib.request.build_opener(urllib.request.ProxyHandler({}), KeinUmleiten)
+
+    def anfrage(pfad, daten=None, kopf=None, oeffner_=None):
+        req = urllib.request.Request(basis + pfad, data=json.dumps(daten).encode() if daten is not None else None,
+                                     headers={"X-Korrespondenz": "lokal", "Content-Type": "application/json", **(kopf or {})})
+        try:
+            with (oeffner_ or oeffner).open(req, timeout=5) as r:
+                return r.status, r.headers, r.read()
+        except urllib.error.HTTPError as f:
+            return f.code, f.headers, f.read()
+    try:
+        status, kopf, _ = anfrage("/", oeffner_=ohne_umleiten)
+        assert status == 303 and kopf["Location"] == "/anmelden"
+        assert anfrage("/api/cases")[0] == 401
+        assert anfrage("/anmelden")[0] == 200
+        assert anfrage("/api/anmelden", {"passwort": "falsch"})[0] == 401
+        status, kopf, _ = anfrage("/api/anmelden", {"passwort": "geheim-123"})
+        cookie = kopf["Set-Cookie"].split(";")[0]
+        assert status == 200 and cookie.startswith("dm_sitzung=") and "HttpOnly" in kopf["Set-Cookie"]
+        status, _, inhalt = anfrage("/api/cases", kopf={"Cookie": cookie})
+        assert status == 200 and json.loads(inhalt)["cases"]
+        assert anfrage("/api/helfer/ocr", kopf={"X-Passwort": "geheim-123"})[0] == 200
+        assert anfrage("/api/helfer/ocr", kopf={"X-Passwort": "falsch"})[0] == 401
+        status, _, inhalt = anfrage("/api/posteingang/scan", {"direkt": True}, {"Cookie": cookie})
+        assert status == 201 and json.loads(inhalt)["helfer"]
+        status, _, inhalt = anfrage("/api/helfer/auftraege", kopf={"Cookie": cookie})
+        assert json.loads(inhalt)["auftraege"][0]["art"] == "scan" and not json.loads(anfrage("/api/helfer/auftraege", kopf={"Cookie": cookie})[2])["auftraege"]
+        doc2, _ = nas.import_document(None, "Foto.jpg", b"\xff\xd8\xff\xe0foto")
+        status, _, _ = anfrage(f"/api/helfer/ocr/{doc2}", {"pages": [{"number": 1, "method": "ocr", "text": "Rechnung 12,00 €"}],
+                                                          "status": "OCR abgeschlossen"}, {"X-Passwort": "geheim-123"})
+        assert status == 200 and nas.pages(doc2)[0]["text"] == "Rechnung 12,00 €"
+    finally:
+        server.shutdown()
+        server.server_close()
+        NETZ, PASSWORT, FERN, Handler.host, Handler.store, Handler.akte, Handler.mail = gesichert
 
 
 def test_dateien(store):
@@ -1704,6 +1999,7 @@ def test_foundation(folder):
         server.shutdown()
         server.server_close()
         Handler.host = saved_host
+    test_netzbetrieb(folder)
     for handler in log.handlers:
         handler.flush()
     text = logfile.read_text(encoding="utf-8")
@@ -1745,6 +2041,7 @@ def main():
         log.exception("Datenbank konnte nicht geöffnet werden.")
         print(f"Die Datenbank konnte nicht geöffnet werden: {error}", flush=True)
         raise SystemExit(1) from None
+    Handler.store.fern = FERN
     Handler.scanner = Scanner(Handler.store)
     Handler.chat = ChatSync(Handler.store)
     Handler.akte = Akte(Handler.store)
@@ -1755,7 +2052,9 @@ def main():
     Handler.gesetze = Gesetze(Handler.store.data / "Gesetze")
     Handler.scanordner = ScanOrdner(Handler.store, SCAN_ORDNER)
     try:
-        server = LocalServer(("127.0.0.1", PORT), Handler)
+        if NETZ and not PASSWORT:
+            raise SystemExit("Im Netzbetrieb ist ein Passwort Pflicht: DOCUMANAGER_PASSWORT setzen (Datei nas_passwort.env).")
+        server = LocalServer((ADRESSE, PORT), Handler)
     except OSError as error:
         log.error("Port %s nicht verfügbar: %s", PORT, error)
         print(f"\nDie Anwendung konnte nicht starten: Die Adresse http://{Handler.host} ist schon belegt.\n"
@@ -1773,12 +2072,15 @@ def main():
 
     Handler.server_ref = server
     with server:
-        if not args.ocr_binary:
+        if FERN:  # Texterkennung übernimmt der Mac-Helfer
+            log.info("Netzbetrieb: Adresse %s, Anmeldung %s, Texterkennung über den Mac.", ADRESSE, "an" if PASSWORT else "AUS")
+        elif not args.ocr_binary:
             Handler.store.ocr_ready.clear()
             Thread(target=prepare_ocr, name="OCR vorbereiten", daemon=True).start()
         Handler.store.start_worker()
-        Handler.scanordner.starten()
-        url = f"http://{Handler.host}"
+        if not FERN:
+            Handler.scanordner.starten()
+        url = f"http://{Handler.host}" if not NETZ else f"http://<Adresse des NAS>:{PORT}"
         print(f"{APP_VERSION}\nKorrespondenz läuft auf {url}. Beenden mit Ctrl+C.", flush=True)
         if args.open:
             subprocess.Popen(["/usr/bin/open", url])
