@@ -968,8 +968,11 @@ class Akte:
                 if row["gueltig_bis"] and row["gueltig_bis"] < datum:
                     raise ValueError("Diese Anschrift ist nicht mehr gültig.")
                 empfaenger = row["zeilen"]
-            else:
-                empfaenger = _text(data.get("empfaenger"), "Empfänger", 500, True)
+            else:  # ohne Angabe: Anschrift bzw. E-Mail aus dem Brief, sonst leer (nur Status ändern)
+                empfaenger = _text(data.get("empfaenger"), "Empfänger", 500) or ""
+                if not empfaenger and e["brief"]:
+                    b = json.loads(e["brief"])
+                    empfaenger = ((b.get("email") if b.get("versandweg") == "email" else "") or b.get("empfaenger") or "")[:500]
             nachweis = _id(data.get("nachweis_dokument_id"), "Nachweis")
             aus = db.execute("""INSERT INTO eintrag(vorgang_id,art,titel,ereignis_datum,richtung,kontakt_id,dokument_id,
                 bezug_id,text,brief) VALUES(?,?,?,?,?,?,?,?,?,?)""",
@@ -1907,6 +1910,15 @@ def test_akte(store):
     assert nachweis not in {e["id"] for e in akte.akte(kia)["eintraege"]}
     akte.endgueltig_loeschen("eintrag", nachweis)
     assert not any(p["id"] == nachweis and p["typ"] == "eintrag" for p in akte.papierkorb())
+
+    # Versand nur als Statuswechsel: ohne Anschrift-Eingabe, Empfänger aus dem Brief bzw. leer
+    mit_brief = akte.eintrag_anlegen(kia, {"art": "entwurf", "titel": "Mahnung", "datum": heute, "teile": [heck],
+                                           "brief": {"empfaenger": "Allsicher AG\nPostfach 1\n50668 Köln"}})
+    ohne_brief = akte.eintrag_anlegen(kia, {"art": "entwurf", "titel": "Notiz an Werkstatt", "datum": heute, "teile": [heck]})
+    aus1, aus2 = akte.versand_erfassen(mit_brief, {"art": "Post"}), akte.versand_erfassen(ohne_brief, {"art": "Post"})
+    alle = {e["id"]: e for e in akte.akte(kia)["eintraege"]}
+    assert alle[aus1]["versand"]["empfaenger"] == "Allsicher AG\nPostfach 1\n50668 Köln", alle[aus1]["versand"]
+    assert alle[aus2]["versand"]["empfaenger"] == "" and alle[ohne_brief]["versendet_als"] == aus2
 
     # HTTP-Anbindung
     result, status = route_akte(akte, "GET", f"/api/akte/{kia}", None)

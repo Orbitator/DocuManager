@@ -321,6 +321,9 @@ static NSString *kStart = @"http://127.0.0.1:8765/";  // mit Argument: Adresse d
   WKWebView *w = m.webView;
   if (![m.name isEqualToString:@"drucken"] || !w) return;
   NSPrintInfo *info = [NSPrintInfo.sharedPrintInfo copy];
+  info.paperName = @"iso-a4";                     // immer DIN A4, nie das US-Letter-Standardpapier des Systems
+  info.paperSize = NSMakeSize(595.276, 841.89);   // 210 × 297 mm in Punkt
+  info.orientation = NSPaperOrientationPortrait;
   info.topMargin = info.bottomMargin = info.leftMargin = info.rightMargin = 0;  // Ränder setzt die Seite (@page)
   info.horizontalPagination = NSPrintingPaginationModeFit;
   info.verticalPagination = NSPrintingPaginationModeAutomatic;

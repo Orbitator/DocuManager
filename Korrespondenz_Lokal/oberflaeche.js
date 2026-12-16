@@ -1681,17 +1681,21 @@ async function chatgptDialog(docId, entryId) {
 function versandModal(e) {
   const a = D.akte, k = D.kontakte.find(x => x.id === e.kontakt_id);
   const ziele = k ? k.abteilungen.flatMap(ab => ab.anschriften.filter(r => !r.gueltig_bis).map(r => ({id: r.id, text: r.zeilen}))) : [];
+  const ausBrief = e.brief ? ((e.brief.versandweg === 'email' && e.brief.email) || e.brief.empfaenger || '').trim() : '';
   modal('Versand erfassen', `<div class="two"><label>Versandart<select id="m-va">${VERSAND.map(v => `<option>${v}</option>`).join('')}</select></label><label>Versanddatum<input id="m-vd" type="date" value="${isoHeute()}"></label></div>
    <label>Sendungsnummer (optional)<input id="m-vn"></label><label>Empfänger</label>
-   ${ziele.map((z, i) => `<label class="radio"><input type="radio" name="m-adr" value="${z.id}" ${i === 0 ? 'checked' : ''}><span class="lines">${esc(z.text)}</span></label>`).join('')}
-   <label class="radio"><input type="radio" name="m-adr" value="frei" ${ziele.length ? '' : 'checked'}><span style="flex:1">Andere Anschrift oder E-Mail<textarea id="m-vf" rows="3" class="inp" style="margin-top:6px"></textarea></span></label>
+   ${ausBrief ? `<label class="radio"><input type="radio" name="m-adr" value="brief" checked><span class="lines">${esc(ausBrief)}</span></label>` : ''}
+   ${ziele.filter(z => z.text.trim() !== ausBrief).map((z, i) => `<label class="radio"><input type="radio" name="m-adr" value="${z.id}" ${!ausBrief && i === 0 ? 'checked' : ''}><span class="lines">${esc(z.text)}</span></label>`).join('')}
+   <label class="radio"><input type="radio" name="m-adr" value="frei" ${ausBrief || ziele.length ? '' : 'checked'}><span style="flex:1">Andere Anschrift oder E-Mail (optional)<textarea id="m-vf" rows="2" class="inp" style="margin-top:6px"></textarea></span></label>
    <p class="muted" style="margin:0;font-size:13px">Die verwendete Anschrift wird mit dem Versand gespeichert und bleibt erhalten, auch wenn sie sich im Adressbuch später ändert.</p>
    <div class="stack" style="gap:4px"><label class="chk"><input type="checkbox" id="m-wv">Erinnerung an die Antwort setzen</label>
      <span id="m-wvopt" class="two" hidden><label>Antwort erwartet bis<input id="m-wvf" type="date"></label><label>In der Übersicht erinnern ab<input id="m-wve" type="date"></label>
       <span id="m-wvhint" class="muted" style="grid-column:1/-1;font-size:12.5px"></span></span></div>`, async () => {
     const wahl = document.querySelector('input[name=m-adr]:checked').value;
     const body = {art: val('m-va'), datum: val('m-vd'), sendungsnummer: val('m-vn')};
-    if (wahl === 'frei') { body.empfaenger = val('m-vf'); if (!body.empfaenger.trim()) { $('#m-vf').focus(); return false; } } else body.anschrift_id = +wahl;
+    if (wahl === 'frei') body.empfaenger = val('m-vf');  // leer erlaubt: nur den Status ändern
+    else if (wahl === 'brief') body.empfaenger = ausBrief;
+    else body.anschrift_id = +wahl;
     const wv = $('#m-wv').checked ? {faellig_am: val('m-wvf'), erinnern_am: val('m-wve') || null, zitat: antwortfrist(e.text, body.datum).zitat} : null;
     if (wv && (!wv.faellig_am || (wv.erinnern_am && wv.erinnern_am > wv.faellig_am))) { toast('Bitte Antworttag und Erinnerung prüfen.'); return false; }
     closeModal(); await act(async () => { const r = await api(`eintraege/${e.id}/versand`, body); S.entry = r.id;

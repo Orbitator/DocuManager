@@ -231,6 +231,8 @@ Erst wenn Schritt 2 bis 4 funktionieren. Die bisherige Anwendung vorher beenden.
 3. Prüfen: ⌘C/⌘V in Feldern, Dokument importieren (Dateiauswahl), Brief **Drucken oder PDF** (macOS-Druckdialog),
    Vorgang **Exportieren** (ZIP landet in „Downloads“), ein Paragrafen-Link öffnet sich im Browser.
 4. ⌘Q oder Fenster schließen: DocuManager beendet sich vollständig.
+5. (ab 0.30.1) Brief **Drucken oder PDF**: Im Druckdialog steht als Papierformat **A4**, der Drucker meldet kein
+   falsches Format. Versand erfassen: Die Anschrift aus dem Brief ist vorgewählt, **Versand speichern** genügt.
 
 ## 19. Daten auf dem NAS (ab 0.30)
 
