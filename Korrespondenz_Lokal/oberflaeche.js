@@ -771,7 +771,11 @@ async function compose(bezugId, editId, vorschlag) {
   if (!D.kontakte.length) D.kontakte = (await api('kontakte')).kontakte;
   // Empfänger: Kontakt des Bezugsschreibens, sonst Beteiligte, sonst Absender des letzten Eingangs
   const letzterEingang = [...a.eintraege].filter(e => e.art === 'eingang' && e.kontakt_id).sort((x, y) => y.ereignis_datum.localeCompare(x.ereignis_datum))[0];
-  let kId = (edit || bezug || {}).kontakt_id || (a.beteiligte[0] || {}).kontakt_id || (letzterEingang || {}).kontakt_id || null;
+  // Neuer Brief: Empfänger aus dem vorigen Brief dieses Vorgangs übernehmen (außer die Antwort geht an einen anderen Kontakt)
+  const vorBrief = edit ? null : [...a.eintraege].filter(e => (e.art === 'entwurf' || e.art === 'ausgang') && e.brief && (e.brief.empfaenger || '').trim())
+    .sort((x, y) => y.ereignis_datum.localeCompare(x.ereignis_datum) || y.id - x.id)[0];
+  const vor = vorBrief && (!bezug || !bezug.kontakt_id || !vorBrief.kontakt_id || vorBrief.kontakt_id === bezug.kontakt_id) ? vorBrief : null;
+  let kId = (edit || bezug || {}).kontakt_id || (vor || {}).kontakt_id || (a.beteiligte[0] || {}).kontakt_id || (letzterEingang || {}).kontakt_id || null;
   const zieleFuer = k => {
     if (!k) return [];
     const mitName = (zeilen, person) => { const z = zeilen.split('\n').filter(Boolean); if (!flachText(z[0]).includes(flachText(k.name).slice(0, 8))) z.unshift(k.name);
@@ -800,6 +804,7 @@ async function compose(bezugId, editId, vorschlag) {
   const fill = (t, z) => t.replace(/\{(\w+)\}/g, (m, key) => key === 'anrede' ? anredeFuer(z && z.person) : ctx[key] ?? m);
   const anl = a.eintraege.filter(e => e.dokument_id && e.art !== 'entwurf');
   const b = edit && edit.brief || {};
+  const vb = vor ? vor.brief : {};  // Vorgaben aus dem vorigen Brief (nur bei neuem Brief)
   let schrift = b.schrift || 10.5;
   let weg = b.versandweg === 'email' ? 'email' : 'post';  // Versandweg: Post (drucken) oder E-Mail (Entwurf in Apple Mail)  // Schriftgrad des Brieftexts, in 0,5-pt-Schritten
   modal(edit ? 'Brief bearbeiten' : 'Brief verfassen', `<div class="compose"><div class="stack">
@@ -808,8 +813,8 @@ async function compose(bezugId, editId, vorschlag) {
     ${absWahl.length > 1 ? `<label>Absender (in wessen Namen der Brief geschrieben wird)<select id="m-abs">${absWahl.map(n => `<option ${n === absName ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label>` : ''}
     <div class="two"><label>Kontakt<select id="m-kontakt"><option value="">– ohne Adressbuch –</option>${kontaktOptionen}</select></label>
      <label>Anschrift<select id="m-to" ${ziele.length > 1 ? '' : 'hidden'}>${zielOptionen()}</select><span class="muted" id="m-tohint" style="font-size:12.5px" ${ziele.length > 1 ? 'hidden' : ''}>${k ? (ziele[0]?.k === 'n' ? 'Keine Anschrift hinterlegt – bitte ergänzen.' : 'Aktuelle Anschrift aus dem Adressbuch') : 'Kontakt wählen oder Anschrift eintragen'}</span></label></div>
-    <label>Empfänger<textarea id="m-emp" rows="5" class="cz-emp">${esc(b.empfaenger || (ziele[0] ? ziele[0].text : ''))}</textarea></label>
-    <div class="cz-zeile"><label class="cz-schmal">Ihr Zeichen<input id="m-zeichen" value="${esc(b.zeichen || (ref ? ref.wert : ''))}"></label>
+    <label>Empfänger${vor ? ` <span class="muted" style="font-weight:400;font-size:12.5px">· aus dem Brief vom ${dt(vor.ereignis_datum)}</span>` : ''}<textarea id="m-emp" rows="5" class="cz-emp">${esc(b.empfaenger || vb.empfaenger || (ziele[0] ? ziele[0].text : ''))}</textarea></label>
+    <div class="cz-zeile"><label class="cz-schmal">Ihr Zeichen<input id="m-zeichen" value="${esc(b.zeichen || vb.zeichen || (ref ? ref.wert : ''))}"></label>
      <label>Betreff<input id="m-subj" value="${esc(b.betreff || '')}"></label></div>
     <div class="ck-brief"><span class="ck-brief-t">${I('ki')}${kiName()}</span>
      <button type="button" class="btn sm ghost" data-kiext title="Einschätzung eines Anwalts, einer Beratungsstelle oder einer anderen KI als Grundlage für Analyse und Brief">＋ Einschätzung einbeziehen</button>
@@ -980,7 +985,7 @@ async function compose(bezugId, editId, vorschlag) {
     box.querySelectorAll('[data-weg]').forEach(x => x.classList.toggle('on', x.dataset.weg === w));
     opt.hidden = w !== 'email'; $('#m-printzeile').hidden = w === 'email';
     if (w === 'email') { $('#m-print').checked = false; const sva = $('#m-sva'); if (sva) sva.value = 'E-Mail';
-      if (!val('m-mailan')) $('#m-mailan').value = b.email || emailAus(val('m-emp')) || ((k && k.abteilungen.find(x => x.email)) || {}).email || ''; }
+      if (!val('m-mailan')) $('#m-mailan').value = b.email || vb.email || emailAus(val('m-emp')) || ((k && k.abteilungen.find(x => x.email)) || {}).email || ''; }
     else { const sva = $('#m-sva'); if (sva && sva.value === 'E-Mail') sva.value = 'Post'; }
   };
   wegSetzen(weg);

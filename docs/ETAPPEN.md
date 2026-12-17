@@ -350,6 +350,9 @@ Teil 2 (umgesetzt, Schemaversion 7):
 - 0.30.1: **Versand erfassen** ohne erneute Adresseingabe: vorgewählt ist die Anschrift (bzw. E-Mail) aus dem Brief,
   sonst die Adressbuch-Anschrift; das Freitextfeld ist optional, ein leerer Empfänger ändert nur den Status.
   **Druck immer DIN A4**: Das Programmfenster setzt Papier `iso-a4` statt des System-Standardpapiers (oft US-Letter).
+- 0.30.2: **Neuer Brief übernimmt den Empfänger aus dem vorigen Brief** des Vorgangs (Anschriftenblock, Kontakt,
+  „Ihr Zeichen“, E-Mail-Adresse), mit Hinweis „aus dem Brief vom …“. Ausnahme: Eine Antwort auf ein Schreiben
+  eines anderen Kontakts geht an dessen Anschrift.
 
 Die Trennung zwischen „Vorgänge“ (echte Daten) und „Beispiele“ (Demo) entfällt. Die Ansichten aus dem
 Prototyp arbeiten mit echten Daten: Übersicht, Posteingang, Vorgangsakte mit Chronik und Vorschau,
