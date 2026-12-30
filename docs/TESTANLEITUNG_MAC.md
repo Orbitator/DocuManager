@@ -235,6 +235,9 @@ Erst wenn Schritt 2 bis 4 funktionieren. Die bisherige Anwendung vorher beenden.
    der Drucker meldet kein falsches Format. Ebenso „Als PDF sichern“: Die PDF hat 210 × 297 mm
    (Vorschau → Werkzeuge → Informationen).
 6. (ab 0.30.5) Der Druckdialog erscheint **auf Deutsch** und zeigt Papierformat „A4“ und eine Vorschau.
+11. (ab 0.33.0) Im Begradigen-Dialog Kontrast „Schrift optimiert“ wählen: grauer Scan wird weiß mit dunkler Schrift.
+    „Automatisch beschneiden“ legt einen Rahmen um den Text; ein Rahmen lässt sich auch mit der Maus aufziehen.
+    Speichern – Anzeige und Druck zeigen den Ausschnitt.
 10. (ab 0.32.0) Einen schief gescannten Brief öffnen (Knopf „Original“ bzw. „Groß öffnen“), **Begradigen** wählen:
     Die Neigung ist vorgeschlagen, die Zeilen liegen parallel zu den Hilfslinien. Speichern – die Anzeige ist
     gerade. **Drucken** öffnet den macOS-Druckdialog mit A4; der Drucker meldet kein falsches Papierformat.

@@ -1310,63 +1310,150 @@ async function begradigen(docId) {
     }
     const auto = seiten.map(s => schraeglage(s.c, rot));
     const vorhanden = (await api(`dokumente/${docId}/begradigt`)).begradigt;
-    Object.assign(BG, {docId, rot, bytes, istPdf, png: bytes[0] === 0x89, seiten, auto, winkel: [...auto], i: 0, vorhanden});
+    Object.assign(BG, {docId, rot, bytes, istPdf, png: bytes[0] === 0x89, seiten, auto, winkel: [...auto], rand: seiten.map(() => null), kontrast: '', ziehen: null, bild: null, i: 0, vorhanden});
     bgOberflaeche();
   } catch (e) { w.querySelector('.vbody').innerHTML = `<p class="vnote">${esc(e.message)}</p>`; }
 }
+// Kontrast für Schriftdokumente: Papier wird weiß, Schrift dunkel (Graustufen) oder reines Schwarzweiß
+function kontrast(c, modus) {
+  const g = c.getContext('2d', {willReadFrequently: true}), bild = g.getImageData(0, 0, c.width, c.height), px = bild.data, n = px.length / 4;
+  const hist = new Uint32Array(256);
+  for (let o = 0; o < px.length; o += 4) hist[(px[o] * 0.3 + px[o + 1] * 0.59 + px[o + 2] * 0.11) | 0]++;
+  const perz = q => { let s = 0; for (let v = 0; v < 256; v++) { s += hist[v]; if (s >= n * q) return v; } return 255; };
+  const hi = Math.max(120, perz(0.6) * 0.93), lo = Math.min(perz(0.005), hi - 60), tab = new Uint8ClampedArray(256);
+  for (let v = 0; v < 256; v++) { const t = Math.min(1, Math.max(0, (v - lo) / (hi - lo))); tab[v] = modus === 'sw' ? (t < 0.62 ? 0 : 255) : 255 * t ** 1.6; }
+  for (let o = 0; o < px.length; o += 4) { const y = tab[(px[o] * 0.3 + px[o + 1] * 0.59 + px[o + 2] * 0.11) | 0]; px[o] = px[o + 1] = px[o + 2] = y; }
+  g.putImageData(bild, 0, 0);
+  return c;
+}
+// Seite so, wie sie angezeigt wird (Handdrehung + Neigung), im Maßstab f
+function anzeigeBild(i, f) {
+  const q = BG.seiten[i].c, quer = BG.rot % 180 !== 0, c = document.createElement('canvas');
+  c.width = Math.max(1, Math.round((quer ? q.height : q.width) * f)); c.height = Math.max(1, Math.round((quer ? q.width : q.height) * f));
+  const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
+  g.translate(c.width / 2, c.height / 2); g.rotate((BG.rot + BG.winkel[i]) * Math.PI / 180);
+  g.drawImage(q, -q.width * f / 2, -q.height * f / 2, q.width * f, q.height * f);
+  return c;
+}
+// Inhalt einer Seite finden (ohne dunkle Scannerkanten) und die Ränder bis auf einen schmalen Saum abschneiden
+function autoRand(i) {
+  const q = BG.seiten[i].c, c = anzeigeBild(i, Math.min(1, 800 / Math.max(q.width, q.height)));
+  const px = c.getContext('2d', {willReadFrequently: true}).getImageData(0, 0, c.width, c.height).data, W = c.width, H = c.height;
+  // Papierhelligkeit schätzen; „dunkel“ = deutlich dunkler als das Papier
+  const lum = new Float32Array(W * H), hist = new Uint32Array(256);
+  for (let k = 0; k < W * H; k++) { const o = k * 4, v = px[o] * 0.3 + px[o + 1] * 0.59 + px[o + 2] * 0.11; lum[k] = v; hist[v | 0]++; }
+  let summe = 0, papier = 255; for (let v = 0; v < 256; v++) { summe += hist[v]; if (summe >= W * H * 0.6) { papier = v; break; } }
+  const dunkel = new Uint8Array(W * H); for (let k = 0; k < W * H; k++) dunkel[k] = lum[k] < papier * 0.72 ? 1 : 0;
+  // Dunkle Flächen, die vom Bildrand ausgehen (Scannerkante, Hintergrund), nicht als Inhalt zählen
+  const stapel = [];
+  for (let x = 0; x < W; x++) stapel.push(x, (H - 1) * W + x);
+  for (let y = 0; y < H; y++) stapel.push(y * W, y * W + W - 1);
+  while (stapel.length) { const k = stapel.pop(); if (dunkel[k] !== 1) continue; dunkel[k] = 2; const x = k % W;
+    if (x > 0) stapel.push(k - 1); if (x < W - 1) stapel.push(k + 1); if (k >= W) stapel.push(k - W); if (k < W * (H - 1)) stapel.push(k + W); }
+  const zeile = new Uint32Array(H), spalte = new Uint32Array(W);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (dunkel[y * W + x] === 1) { zeile[y]++; spalte[x]++; }
+  const inhalt = (arr, laenge) => { const ok = v => v > laenge * 0.003 && v < laenge * 0.6; let a = 0, b = arr.length - 1;
+    while (a < arr.length && !ok(arr[a])) a++; while (b > a && !ok(arr[b])) b--; return a < b ? [a / arr.length, (b + 1) / arr.length] : null; };
+  const ys = inhalt(zeile, W), xs = inhalt(spalte, H); if (!ys || !xs) return null;
+  const saum = 0.025, r = {x0: Math.max(0, xs[0] - saum), x1: Math.min(1, xs[1] + saum), y0: Math.max(0, ys[0] - saum), y1: Math.min(1, ys[1] + saum)};
+  return (r.x1 - r.x0) * (r.y1 - r.y0) > 0.97 ? null : r;
+}
+// Beschnitt aus der Anzeige (gedreht um BG.rot) in die Lage der Quelle umrechnen
+function quellRand(r) {
+  if (!r) return null;
+  const {x0, y0, x1, y1} = r;
+  return ({0: {x0, x1, y0, y1}, 90: {x0: y0, x1: y1, y0: 1 - x1, y1: 1 - x0}, 180: {x0: 1 - x1, x1: 1 - x0, y0: 1 - y1, y1: 1 - y0},
+    270: {x0: 1 - y1, x1: 1 - y0, y0: x0, y1: x1}})[((BG.rot % 360) + 360) % 360];
+}
 function bgOberflaeche() {
-  const w = $('#viewer'), n = BG.seiten.length, a = BG.winkel[BG.i];
+  const w = $('#viewer'), n = BG.seiten.length, a = BG.winkel[BG.i], r = BG.rand[BG.i];
   w.innerHTML = `<div class="vbar bgbar"><b>Begradigen</b>
     ${n > 1 ? `<button class="iconbtn" data-act="bg-seite" data-d="-1" ${BG.i ? '' : 'disabled'} aria-label="Vorige Seite">‹</button><span>Seite ${BG.i + 1} von ${n}</span><button class="iconbtn" data-act="bg-seite" data-d="1" ${BG.i < n - 1 ? '' : 'disabled'} aria-label="Nächste Seite">›</button>` : ''}
     <label class="bgregler">Neigung <input type="range" id="bg-w" min="-15" max="15" step="0.1" value="${a}"><input type="number" id="bg-z" min="-15" max="15" step="0.1" value="${a}"> °</label>
     <button class="btn sm" data-act="bg-auto" title="Neigung automatisch erkennen">Automatisch (${String(BG.auto[BG.i]).replace('.', ',')}°)</button>
     <button class="btn sm" data-act="bg-null">0°</button>
-    ${n > 1 ? '<button class="btn sm" data-act="bg-alle" title="Diese Neigung für alle Seiten übernehmen">Für alle Seiten</button>' : ''}
+    ${n > 1 ? '<button class="btn sm" data-act="bg-alle" title="Neigung und Beschnitt dieser Seite für alle Seiten übernehmen">Für alle Seiten</button>' : ''}
     <span class="sp"></span>
     ${BG.vorhanden ? '<button class="btn sm" data-act="bg-zurueck" title="Begradigte Fassung verwerfen und wieder das Original zeigen">Original wiederherstellen</button>' : ''}
     <button class="btn sm" data-act="vw-close">Abbrechen</button><button class="btn sm pri" data-act="bg-speichern">Speichern</button></div>
+    <div class="vbar bgbar bgopt"><b>Optimierung</b>
+    <label class="bgregler">Kontrast <select id="bg-k"><option value="">Unverändert</option><option value="opt" ${BG.kontrast === 'opt' ? 'selected' : ''}>Schrift optimiert (Graustufen)</option><option value="sw" ${BG.kontrast === 'sw' ? 'selected' : ''}>Schwarzweiß</option></select></label>
+    <span class="bgtrenn"></span><span>Ränder</span>
+    <button class="btn sm" data-act="bg-rand-auto" title="Weiße Ränder und Scannerkanten aller Seiten automatisch abschneiden">Automatisch beschneiden</button>
+    <button class="btn sm" data-act="bg-rand-weg" ${r ? '' : 'disabled'}>Kein Beschnitt</button>
+    <span class="bghinweis">${r ? 'Neuen Ausschnitt mit der Maus aufziehen.' : 'Oder den Ausschnitt mit der Maus aufziehen.'}</span></div>
     <div class="vbody bgbody"><canvas id="bg-c" aria-label="Vorschau der begradigten Seite"></canvas></div>
-    <p class="vnote bgnote">Die Linien helfen beim Ausrichten. Das Original bleibt unverändert; gespeichert wird eine begradigte Ansichtsfassung.</p>`;
+    <p class="vnote bgnote">Die Linien helfen beim Ausrichten. Das Original bleibt unverändert; gespeichert wird eine optimierte Ansichtsfassung.</p>`;
+  const c = $('#bg-c'); let start = null;
+  const pos = e => { const b = c.getBoundingClientRect(); return [Math.min(1, Math.max(0, (e.clientX - b.left) / b.width)), Math.min(1, Math.max(0, (e.clientY - b.top) / b.height))]; };
+  const rechteck = (p, q) => ({x0: Math.min(p[0], q[0]), x1: Math.max(p[0], q[0]), y0: Math.min(p[1], q[1]), y1: Math.max(p[1], q[1])});
+  c.onpointerdown = e => { start = pos(e); c.setPointerCapture(e.pointerId); };
+  c.onpointermove = e => { if (start) { BG.ziehen = rechteck(start, pos(e)); bgZeichnen(); } };
+  c.onpointerup = e => { if (!start) return; const r = rechteck(start, pos(e)); start = null; BG.ziehen = null;
+    if (r.x1 - r.x0 > 0.05 && r.y1 - r.y0 > 0.05) { BG.rand[BG.i] = r; bgOberflaeche(); } else bgZeichnen(); };
   requestAnimationFrame(bgZeichnen);
 }
 function bgZeichnen() {
   const c = $('#bg-c'); if (!c) return;
   const box = c.parentElement, dpr = window.devicePixelRatio || 1, q = BG.seiten[BG.i].c, quer = BG.rot % 180 !== 0;
-  const B = box.clientWidth - 32, H = box.clientHeight - 32, qw = quer ? q.height : q.width, qh = quer ? q.width : q.height, f = Math.min(B / qw, H / qh);
-  c.width = qw * f * dpr; c.height = qh * f * dpr; c.style.width = qw * f + 'px'; c.style.height = qh * f + 'px';
-  const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
-  g.save(); g.translate(c.width / 2, c.height / 2); g.rotate((BG.rot + BG.winkel[BG.i]) * Math.PI / 180);
-  g.drawImage(q, -q.width * f * dpr / 2, -q.height * f * dpr / 2, q.width * f * dpr, q.height * f * dpr); g.restore();
-  g.strokeStyle = 'rgba(37,99,235,.45)'; g.lineWidth = dpr;
+  const qw = quer ? q.height : q.width, qh = quer ? q.width : q.height, f = Math.min((box.clientWidth - 32) / qw, (box.clientHeight - 32) / qh);
+  const schluessel = [BG.i, BG.winkel[BG.i], BG.kontrast, f, dpr].join('|');
+  if (BG.bild?.schluessel !== schluessel) { const b = anzeigeBild(BG.i, f * dpr); BG.bild = {schluessel, c: BG.kontrast ? kontrast(b, BG.kontrast) : b}; }
+  const b = BG.bild.c; c.width = b.width; c.height = b.height; c.style.width = b.width / dpr + 'px'; c.style.height = b.height / dpr + 'px';
+  const g = c.getContext('2d'); g.drawImage(b, 0, 0);
+  g.strokeStyle = 'rgba(37,99,235,.4)'; g.lineWidth = dpr;
   for (let y = 28 * dpr; y < c.height; y += 28 * dpr) { g.beginPath(); g.moveTo(0, y); g.lineTo(c.width, y); g.stroke(); }
   for (let x = 56 * dpr; x < c.width; x += 56 * dpr) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, c.height); g.stroke(); }
+  const r = BG.ziehen || BG.rand[BG.i];
+  if (r) {
+    const x = r.x0 * c.width, y = r.y0 * c.height, w = (r.x1 - r.x0) * c.width, h = (r.y1 - r.y0) * c.height;
+    g.fillStyle = 'rgba(15,18,30,.55)'; g.beginPath(); g.rect(0, 0, c.width, c.height); g.rect(x, y, w, h); g.fill('evenodd');
+    g.strokeStyle = '#f59e0b'; g.lineWidth = 2 * dpr; g.setLineDash([8 * dpr, 5 * dpr]); g.strokeRect(x, y, w, h); g.setLineDash([]);
+  }
 }
 function bgWinkel(a) {
   a = Math.max(-15, Math.min(15, Math.round((+a || 0) * 10) / 10)); BG.winkel[BG.i] = a;
   const r = $('#bg-w'), z = $('#bg-z'); if (r && +r.value !== a) r.value = a; if (z && document.activeElement !== z) z.value = a;
   bgZeichnen();
 }
+// Ergebnis einer Seite in voller Auflösung (Lage der Quelle): Neigung, Beschnitt, Kontrast
+function bgErgebnis(i) {
+  let c = BG.seiten[i].c;
+  if (Math.abs(BG.winkel[i]) >= 0.05) c = gedrehteLeinwand(c, BG.winkel[i]);
+  const r = quellRand(BG.rand[i]);
+  if (r) {
+    const sx = Math.round(r.x0 * c.width), sy = Math.round(r.y0 * c.height), sw = Math.max(1, Math.round((r.x1 - r.x0) * c.width)), sh = Math.max(1, Math.round((r.y1 - r.y0) * c.height));
+    const z = document.createElement('canvas'); z.width = sw; z.height = sh; z.getContext('2d').drawImage(c, sx, sy, sw, sh, 0, 0, sw, sh); c = z;
+  }
+  if (BG.kontrast) {
+    if (c === BG.seiten[i].c) { const z = document.createElement('canvas'); z.width = c.width; z.height = c.height; z.getContext('2d').drawImage(c, 0, 0); c = z; }
+    kontrast(c, BG.kontrast);
+  }
+  return {c, r};
+}
 async function bgSpeichern() {
-  const leer = BG.winkel.every(a => Math.abs(a) < 0.05);
-  if (leer) { if (BG.vorhanden) await api(`dokumente/${BG.docId}/begradigt/entfernen`, {}); closeViewer(); await render(); toast(BG.vorhanden ? 'Wieder das Original.' : 'Nichts zu begradigen.'); return; }
-  toast('Begradigte Fassung wird gespeichert …');
+  const geaendert = i => Math.abs(BG.winkel[i]) >= 0.05 || BG.rand[i] || BG.kontrast;
+  if (!BG.seiten.some((_, i) => geaendert(i))) { if (BG.vorhanden) await api(`dokumente/${BG.docId}/begradigt/entfernen`, {}); closeViewer(); await render(); toast(BG.vorhanden ? 'Wieder das Original.' : 'Nichts zu ändern.'); return; }
+  toast('Optimierte Fassung wird gespeichert …');
+  const typ = BG.png || BG.kontrast === 'sw' ? 'image/png' : 'image/jpeg';
   let daten;
   if (BG.istPdf) {
     const {PDFDocument} = await skriptLaden('/pdflib/pdf-lib.min.js', 'PDFLib');
     const quelle = await PDFDocument.load(BG.bytes, {ignoreEncryption: true}), ziel = await PDFDocument.create();
     for (const [i, s] of BG.seiten.entries()) {
-      if (Math.abs(BG.winkel[i]) < 0.05) { const [kopie] = await ziel.copyPages(quelle, [i]); ziel.addPage(kopie); continue; }
-      const jpg = await (await new Promise(r => gedrehteLeinwand(s.c, BG.winkel[i]).toBlob(r, 'image/jpeg', 0.9))).arrayBuffer();
-      const bild = await ziel.embedJpg(jpg), seite = ziel.addPage(s.pt);
-      seite.drawImage(bild, {x: 0, y: 0, width: s.pt[0], height: s.pt[1]});
+      if (!geaendert(i)) { const [kopie] = await ziel.copyPages(quelle, [i]); ziel.addPage(kopie); continue; }
+      const {c, r} = bgErgebnis(i), bytes = await (await new Promise(ok => c.toBlob(ok, typ, 0.9))).arrayBuffer();
+      const bild = typ === 'image/png' ? await ziel.embedPng(bytes) : await ziel.embedJpg(bytes);
+      const groesse = r ? [s.pt[0] * (r.x1 - r.x0), s.pt[1] * (r.y1 - r.y0)] : s.pt, seite = ziel.addPage(groesse);
+      seite.drawImage(bild, {x: 0, y: 0, width: groesse[0], height: groesse[1]});
     }
     daten = await ziel.save();
   } else {
-    daten = await new Promise(r => gedrehteLeinwand(BG.seiten[0].c, BG.winkel[0]).toBlob(r, BG.png ? 'image/png' : 'image/jpeg', 0.92));
+    daten = await new Promise(ok => bgErgebnis(0).c.toBlob(ok, typ, 0.92));
   }
   const res = await holen(`/api/dokumente/${BG.docId}/begradigt`, {method: 'POST', body: daten, headers: {'X-Korrespondenz': 'lokal', 'Content-Type': 'application/octet-stream'}});
   if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || 'Speichern fehlgeschlagen.');
-  closeViewer(); await render(); toast('Begradigt gespeichert. Das Original bleibt unverändert.');
+  closeViewer(); await render(); toast('Gespeichert. Das Original bleibt unverändert.');
 }
 async function alsDatei(d) {
   if (!d.umwandeln) return new File([d.daten], d.name, {type: d.mime || ''});
@@ -2072,7 +2159,9 @@ document.addEventListener('click', async ev => {
   case 'bg-seite': BG.i = Math.max(0, Math.min(BG.seiten.length - 1, BG.i + +el.dataset.d)); bgOberflaeche(); break;
   case 'bg-auto': bgWinkel(BG.auto[BG.i]); break;
   case 'bg-null': bgWinkel(0); break;
-  case 'bg-alle': BG.winkel = BG.winkel.map(() => BG.winkel[BG.i]); toast('Neigung für alle Seiten übernommen.'); break;
+  case 'bg-alle': BG.winkel = BG.winkel.map(() => BG.winkel[BG.i]); BG.rand = BG.rand.map(() => BG.rand[BG.i] && {...BG.rand[BG.i]}); toast('Neigung und Beschnitt für alle Seiten übernommen.'); break;
+  case 'bg-rand-auto': { BG.rand = BG.seiten.map((_, i) => autoRand(i)); const n = BG.rand.filter(Boolean).length; bgOberflaeche(); toast(n ? `Ränder auf ${n} ${n === 1 ? 'Seite' : 'Seiten'} beschnitten.` : 'Keine Ränder zum Beschneiden gefunden.'); break; }
+  case 'bg-rand-weg': BG.rand[BG.i] = null; bgOberflaeche(); break;
   case 'bg-zurueck': try { await api(`dokumente/${BG.docId}/begradigt/entfernen`, {}); closeViewer(); await render(); toast('Begradigte Fassung verworfen – wieder das Original.'); } catch (err) { toast(err.message); } break;
   case 'bg-speichern': try { el.disabled = true; await bgSpeichern(); } catch (err) { el.disabled = false; toast(err.message); } break;
   case 'tsort': { const k = 'sort' + el.dataset.t, cur = S[k]; S[k] = cur.k === el.dataset.k ? {k: cur.k, d: -cur.d} : {k: el.dataset.k, d: 1}; await render(); break; }
@@ -2262,6 +2351,7 @@ document.addEventListener('input', ev => {
   if (el.dataset.ib) { const d = draft[+el.dataset.id]; if (d) d[el.dataset.ib] = el.value; }
   if (el.dataset.fr) { const f = draft[+el.dataset.id]?.fristen[+el.dataset.i]; if (f) f[el.dataset.fr] = el.type === 'checkbox' ? el.checked : el.value; }
   if (el.id === 'bg-w' || el.id === 'bg-z') bgWinkel(el.value);
+  if (el.id === 'bg-k') { BG.kontrast = el.value; bgZeichnen(); }
   if (el.id === 'q') search(el.value.trim());
   if (el.id === 'abq') { S.abq = el.value; const p = el.selectionStart; zeichne(vAb); const i = $('#abq'); i.focus(); i.setSelectionRange(p, p); }
   if (el.id === 'atext') { S.aText = el.value; const p = el.selectionStart; zeichne(vArchiv); const i = $('#atext'); i.focus(); i.setSelectionRange(p, p); }

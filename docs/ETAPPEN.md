@@ -387,6 +387,11 @@ Teil 2 (umgesetzt, Schemaversion 7):
   sie. Ungeneigte PDF-Seiten werden unverändert übernommen. Anzeige, Kombinieren und Druck nutzen die begradigte
   Fassung (`?fassung=ansicht` bzw. `?fassung=original` umgehen sie). „Drucken“ bringt das Dokument auf DIN A4 und
   druckt es im Programmfenster über PDFKit (wie die Vorschau-App), im Browser über den Druckdialog.
+- 0.33.0: **Optimierung im Begradigen-Dialog**: Kontrast „Schrift optimiert (Graustufen)“ oder „Schwarzweiß“
+  (Papier wird weiß, Schrift dunkel; Grenzen aus dem Helligkeitshistogramm der Seite) und **Ränder beschneiden** –
+  automatisch für alle Seiten (Inhaltsbereich mit schmalem Saum; dunkle Scannerkanten, die vom Bildrand ausgehen,
+  zählen nicht als Inhalt) oder je Seite mit der Maus aufgezogen. „Für alle Seiten“ übernimmt Neigung und
+  Beschnitt. Gespeichert wird weiter nur eine Ansichtsfassung; das Original bleibt unverändert.
 
 Die Trennung zwischen „Vorgänge“ (echte Daten) und „Beispiele“ (Demo) entfällt. Die Ansichten aus dem
 Prototyp arbeiten mit echten Daten: Übersicht, Posteingang, Vorgangsakte mit Chronik und Vorschau,

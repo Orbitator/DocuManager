@@ -63,7 +63,7 @@ document.getElementById('f').onsubmit = async e => { e.preventDefault();
 
 def sitzungs_token():
     return hashlib.sha256(("documanager-sitzung:" + (PASSWORT or "")).encode()).hexdigest()
-APP_VERSION = "DocuManager 0.32.0 · Dokumente begradigen und drucken"
+APP_VERSION = "DocuManager 0.33.0 · Optimierung: Kontrast und Ränder"
 MAX_UPLOAD = 25 * 1024 * 1024
 MIN_MACOS = "14.0"
 SCHEMA_VERSION = 16
