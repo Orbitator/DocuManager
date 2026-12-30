@@ -150,6 +150,7 @@ static void setzeA4(NSPrintInfo *info) {
   WKUserContentController *u = [WKUserContentController new];
   [u addScriptMessageHandler:self name:@"drucken"];
   [u addScriptMessageHandler:self name:@"beenden"];
+  [u addScriptMessageHandler:self name:@"pdfdrucken"];
   NSString *js = @"window.print = function () { window.webkit.messageHandlers.drucken.postMessage(1); };"
                   "window.documanagerFenster = true;"
                   // Rücklöschtaste (⌫) blättert nie zurück – auch nicht in Briefvorschau, PDF-Ansicht oder Druckfenster
@@ -357,6 +358,14 @@ static void setzeA4(NSPrintInfo *info) {
     return;
   }
   WKWebView *w = m.webView;
+  if ([m.name isEqualToString:@"pdfdrucken"] && [m.body isKindOfClass:NSDictionary.class]) {
+    // Dokument (PDF/Bild, im Programm schon auf A4 gebracht) wie aus der Vorschau-App drucken
+    NSDictionary *b = m.body;
+    NSData *daten = [[NSData alloc] initWithBase64EncodedString:[b[@"pdf"] description] options:0];
+    PDFDocument *pdf = daten ? [[PDFDocument alloc] initWithData:daten] : nil;
+    if (pdf.pageCount) [self pdfDrucken:pdf titel:[b[@"titel"] description] fenster:w.window einpassen:YES];
+    return;
+  }
   if (![m.name isEqualToString:@"drucken"] || !w) return;
   if (!w.window) { [self direktDrucken:w]; return; }
   // Drucken wie aus der Vorschau-App: erst eine A4-PDF erzeugen (ohne Dialog), dann diese PDF über PDFKit drucken.
@@ -397,16 +406,24 @@ static void setzeA4(NSPrintInfo *info) {
   PDFDocument *pdf = daten ? [[PDFDocument alloc] initWithData:daten] : nil;
   dispatch_async(dispatch_get_main_queue(), ^{  // erst nach dem Schließen des ersten Vorgangs den Druckdialog zeigen
     if (!pdf || pdf.pageCount == 0) { [self direktDrucken:w]; return; }  // Rückfall: Webansicht direkt drucken
-    NSPrintInfo *info = [NSPrintInfo.sharedPrintInfo copy];
-    setzeA4(info);  // A4 mit den normalen Rändern des Druckers – wie beim Druck aus der Vorschau-App
-    NSPrintOperation *druck = [pdf printOperationForPrintInfo:info scalingMode:kPDFPrintPageScaleNone autoRotate:YES];
-    druck.showsPrintPanel = YES;  // der macOS-Druckdialog
-    druck.printPanel.options |= NSPrintPanelShowsPaperSize | NSPrintPanelShowsOrientation | NSPrintPanelShowsPreview;
-    druck.showsProgressPanel = YES;
-    druck.jobTitle = w.title.length ? w.title : @"Brief";
-    if (w.window) [druck runOperationModalForWindow:w.window delegate:nil didRunSelector:nil contextInfo:nil];
-    else [druck runOperation];
+    [self pdfDrucken:pdf titel:(w.title.length ? w.title : @"Brief") fenster:w.window einpassen:NO];
   });
+}
+
+// PDF über den macOS-Druckdialog drucken: A4 mit den normalen Rändern des Druckers – wie aus der Vorschau-App.
+// `einpassen`: ganzseitige Scans verkleinern, damit am Rand nichts abgeschnitten wird (Briefe bleiben 1:1).
+- (void)pdfDrucken:(PDFDocument *)pdf titel:(NSString *)titel fenster:(NSWindow *)fenster einpassen:(BOOL)einpassen {
+  NSPrintInfo *info = [NSPrintInfo.sharedPrintInfo copy];
+  setzeA4(info);
+  NSPrintOperation *druck = [pdf printOperationForPrintInfo:info
+                                                scalingMode:(einpassen ? kPDFPrintPageScaleDownToFit : kPDFPrintPageScaleNone)
+                                                 autoRotate:YES];
+  druck.showsPrintPanel = YES;  // der macOS-Druckdialog
+  druck.printPanel.options |= NSPrintPanelShowsPaperSize | NSPrintPanelShowsOrientation | NSPrintPanelShowsPreview;
+  druck.showsProgressPanel = YES;
+  druck.jobTitle = titel.length ? titel : @"Dokument";
+  if (fenster) [druck runOperationModalForWindow:fenster delegate:nil didRunSelector:nil contextInfo:nil];
+  else [druck runOperation];
 }
 
 // Rückfall (bisheriger Weg): die Webansicht direkt drucken

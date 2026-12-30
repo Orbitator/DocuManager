@@ -49,6 +49,8 @@ const P = {
   lupe:'<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
   rotl:'<path d="M4 12a8 8 0 1 0 2.3-5.6M4 4v5h5"/>',
   rotr:'<path d="M20 12a8 8 0 1 1-2.3-5.6M20 4v5h-5"/>',
+  print:'<path d="M7 9V4h10v5M7 17H5a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-2M7 14h10v6H7z"/>',
+  gerade:'<path d="M3 20h18M7.6 3.8l9.1 2.5-2.5 9.1-9.1-2.5z"/>',
   refresh:'<path d="M20 12a8 8 0 1 1-2.3-5.6M20 4v5h-5"/>',
   gear:'<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9 7 7M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/>'
 };
@@ -687,6 +689,7 @@ function preview() {
     <button class="iconbtn ${S.pvInfo ? 'on' : ''}" data-act="pv-info" title="Dokumentdetails" aria-label="Dokumentdetails" aria-pressed="${!!S.pvInfo}">${I('info')}</button>
     ${mail ? '' : `<button class="iconbtn" data-act="ocr-retry" data-doc="${d.id}" title="Text neu erkennen" aria-label="Text neu erkennen">${I('refresh')}</button>`}
     ${mail ? '' : `<button class="iconbtn" data-act="drehen" data-grad="-90" data-doc="${d.id}" title="90° nach links drehen" aria-label="90 Grad nach links drehen">${I('rotl')}</button><button class="iconbtn" data-act="drehen" data-grad="90" data-doc="${d.id}" title="90° nach rechts drehen" aria-label="90 Grad nach rechts drehen">${I('rotr')}</button>`}
+    ${kombinierbar(d) ? `<button class="iconbtn" data-act="begradigen" data-doc="${d.id}" title="Schief gescannte Seiten begradigen" aria-label="Begradigen">${I('gerade')}</button><button class="iconbtn" data-act="dok-drucken" data-doc="${d.id}" title="Auf DIN A4 drucken" aria-label="Drucken">${I('print')}</button>` : ''}
     <button class="iconbtn" data-act="doc-move" data-doc="${d.id}" title="In anderen Vorgang verschieben" aria-label="In anderen Vorgang verschieben">${I('move')}</button>
     <button class="iconbtn" data-act="doc-remove" data-doc="${d.id}" title="Aus diesem Vorgang löschen" aria-label="Aus diesem Vorgang löschen">${I('trash')}</button>
     <button class="iconbtn" data-act="view" data-doc="${d.id}" title="Groß öffnen" aria-label="Groß öffnen">${I('expand')}</button></div>${info}
@@ -1192,7 +1195,19 @@ async function kombinieren(ids, titel) {
   for (const id of ids) {
     const p = D.inbox.find(x => x.id === id), rot = (p && p.drehung_manuell) || 0;
     const res = await holen(`/api/documents/${id}/original`); if (!res.ok) throw new Error(`„${p ? p.titel : id}“ nicht lesbar`);
-    const bytes = new Uint8Array(await res.arrayBuffer()), typ = res.headers.get('content-type') || p.mime;
+    await a4Anhaengen(ziel, new Uint8Array(await res.arrayBuffer()), res.headers.get('content-type') || p.mime, rot);
+  }
+  ziel.setTitle(titel);
+  const datei = new File([await ziel.save()], titel.replace(/[\\/:*?"<>|]+/g, '-').slice(0, 120) + '.pdf', {type: 'application/pdf'});
+  const r = await upload('posteingang/dokumente', datei);
+  await api(`documents/${r.id}/title`, {title: titel});
+  for (const id of ids) await api(`dokument/${id}/loeschen`, {});
+  return r.id;
+}
+// Ein Dokument (PDF oder Bild) als DIN-A4-Seiten an `ziel` anhängen, mit der Drehung von Hand
+async function a4Anhaengen(ziel, bytes, typ, rot) {
+  const {PDFDocument, degrees} = await skriptLaden('/pdflib/pdf-lib.min.js', 'PDFLib');
+  {
     if (bytes[0] === 0x25 && bytes[1] === 0x50 && bytes[2] === 0x44 && bytes[3] === 0x46) {  // %PDF
       const quelle = await PDFDocument.load(bytes, {ignoreEncryption: true});
       const istA4 = s => { const {width: w, height: h} = s.getSize(), [k, g] = w < h ? [w, h] : [h, w]; return Math.abs(k - 595.28) < 3 && Math.abs(g - 841.89) < 3; };
@@ -1214,12 +1229,144 @@ async function kombinieren(ids, titel) {
       if (rot) seite.setRotation(degrees(rot));
     }
   }
-  ziel.setTitle(titel);
-  const datei = new File([await ziel.save()], titel.replace(/[\\/:*?"<>|]+/g, '-').slice(0, 120) + '.pdf', {type: 'application/pdf'});
-  const r = await upload('posteingang/dokumente', datei);
-  await api(`documents/${r.id}/title`, {title: titel});
-  for (const id of ids) await api(`dokument/${id}/loeschen`, {});
-  return r.id;
+}
+const dokFinden = id => [...D.inbox, ...(D.akte?.dokumente || []), ...D.archiv].find(x => x.id === +id);
+const alsBase64 = bytes => { let s = ''; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000)); return btoa(s); };
+// Fertige PDF drucken: im Programmfenster über den macOS-Druck (PDFKit, A4), im Browser über einen unsichtbaren Rahmen
+function pdfDrucken(bytes, titel) {
+  const h = window.webkit && window.webkit.messageHandlers;
+  if (h && h.pdfdrucken) { h.pdfdrucken.postMessage({titel: titel || 'Dokument', pdf: alsBase64(bytes)}); return; }
+  const url = URL.createObjectURL(new Blob([bytes], {type: 'application/pdf'}));
+  const f = document.createElement('iframe'); f.style.cssText = 'position:fixed;width:1px;height:1px;opacity:0;border:0;right:0;bottom:0'; f.src = url;
+  f.onload = () => { try { f.contentWindow.focus(); f.contentWindow.print(); } catch (e) { window.open(url, '_blank'); } setTimeout(() => { f.remove(); URL.revokeObjectURL(url); }, 60000); };
+  document.body.append(f);
+}
+// Dokument (PDF oder Bild, auch begradigt) auf DIN A4 drucken
+async function dokDrucken(id) {
+  const d = dokFinden(id);
+  toast('Druck wird vorbereitet …');
+  try {
+    const {PDFDocument} = await skriptLaden('/pdflib/pdf-lib.min.js', 'PDFLib');
+    const res = await holen(`/api/documents/${id}/original`); if (!res.ok) throw new Error('Das Dokument ist nicht lesbar.');
+    const ziel = await PDFDocument.create();
+    await a4Anhaengen(ziel, new Uint8Array(await res.arrayBuffer()), res.headers.get('content-type') || d?.mime, d?.drehung_manuell || 0);
+    ziel.setTitle(d?.titel || 'Dokument');
+    pdfDrucken(await ziel.save(), d?.titel || d?.dateiname);
+  } catch (e) { toast(e.message); }
+}
+
+// ---------- Begradigen (schief gescannte PDFs und Bilder) ----------
+// Schräglage schätzen: die Drehung, bei der die Textzeilen am schärfsten waagerecht liegen (Zeilenprofil)
+function schraeglage(quelle, rot) {
+  const m = Math.min(1, 1000 / Math.max(quelle.width, quelle.height)), w = Math.round(quelle.width * m), h = Math.round(quelle.height * m);
+  const quer = rot % 180 !== 0, c = document.createElement('canvas'); c.width = quer ? h : w; c.height = quer ? w : h;
+  const g = c.getContext('2d', {willReadFrequently: true}); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
+  g.translate(c.width / 2, c.height / 2); g.rotate(rot * Math.PI / 180); g.drawImage(quelle, -w / 2, -h / 2, w, h);
+  const px = g.getImageData(0, 0, c.width, c.height).data, xs = [], ys = [];
+  const rx = Math.ceil(c.width * 0.04), ry = Math.ceil(c.height * 0.04);  // Scannerkanten nicht mitzählen
+  for (let y = ry; y < c.height - ry; y++) for (let x = rx; x < c.width - rx; x++) {
+    const o = (y * c.width + x) * 4; if (px[o] * 0.3 + px[o + 1] * 0.59 + px[o + 2] * 0.11 < 140) { xs.push(x - c.width / 2); ys.push(y - c.height / 2); }
+  }
+  if (xs.length < 300) return 0;
+  const schritt = Math.max(1, Math.floor(xs.length / 80000)), n = Math.ceil(Math.hypot(c.width, c.height)) + 2, mitte = n / 2;
+  const guete = a => { const s = Math.sin(a * Math.PI / 180), k = Math.cos(a * Math.PI / 180), b = new Float64Array(n);
+    for (let i = 0; i < xs.length; i += schritt) b[(xs[i] * s + ys[i] * k + mitte) | 0]++;
+    let q = 0; for (let j = 1; j < n; j++) q += (b[j] - b[j - 1]) ** 2; return q; };
+  let best = 0, bq = guete(0);
+  for (let a = -15; a <= 15; a += 0.5) { const q = guete(a); if (q > bq) { bq = q; best = a; } }
+  for (let a = best - 0.5; a <= best + 0.5; a += 0.05) { const q = guete(a); if (q > bq) { bq = q; best = a; } }
+  return bq > guete(0) * 1.03 ? Math.round(best * 10) / 10 : 0;
+}
+// Bild um `grad` drehen, gleiche Größe, weiße Ecken
+function gedrehteLeinwand(quelle, grad) {
+  const c = document.createElement('canvas'); c.width = quelle.width; c.height = quelle.height;
+  const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
+  g.translate(c.width / 2, c.height / 2); g.rotate(grad * Math.PI / 180); g.drawImage(quelle, -c.width / 2, -c.height / 2);
+  return c;
+}
+const BG = {};  // Zustand des Begradigen-Fensters
+async function begradigen(docId) {
+  const d = dokFinden(docId), rot = d?.drehung_manuell || 0, w = $('#viewer');
+  w.innerHTML = `<div class="vbar"><b>Begradigen: ${esc(d?.titel || d?.dateiname || 'Dokument')}</b><button class="btn sm" data-act="vw-close">Abbrechen</button></div><div class="vbody bgbody"><p class="vnote">Wird geladen und ausgemessen …</p></div>`;
+  w.hidden = false;
+  try {
+    const res = await holen(`/api/documents/${docId}/original?fassung=ansicht`); if (!res.ok) throw new Error('Das Dokument ist nicht lesbar.');
+    const bytes = new Uint8Array(await res.arrayBuffer()), istPdf = bytes[0] === 0x25 && bytes[1] === 0x50 && bytes[2] === 0x44 && bytes[3] === 0x46;
+    const seiten = [];
+    if (istPdf) {
+      const pdf = await (await pdfjs()).getDocument({data: bytes.slice()}).promise;
+      for (let i = 1; i <= pdf.numPages; i++) {
+        const s = await pdf.getPage(i), eins = s.getViewport({scale: 1, rotation: s.rotate});
+        const f = Math.min(200 / 72, 3600 / Math.max(eins.width, eins.height)), vp = s.getViewport({scale: f, rotation: s.rotate});
+        const c = document.createElement('canvas'); c.width = Math.round(vp.width); c.height = Math.round(vp.height);
+        const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
+        await s.render({canvasContext: g, viewport: vp}).promise;
+        seiten.push({c, pt: [eins.width, eins.height]});
+      }
+    } else {
+      const bild = await createImageBitmap(new Blob([bytes], {type: res.headers.get('content-type') || d?.mime || 'image/jpeg'}));
+      const c = document.createElement('canvas'); c.width = bild.width; c.height = bild.height; c.getContext('2d').drawImage(bild, 0, 0);
+      seiten.push({c});
+    }
+    const auto = seiten.map(s => schraeglage(s.c, rot));
+    const vorhanden = (await api(`dokumente/${docId}/begradigt`)).begradigt;
+    Object.assign(BG, {docId, rot, bytes, istPdf, png: bytes[0] === 0x89, seiten, auto, winkel: [...auto], i: 0, vorhanden});
+    bgOberflaeche();
+  } catch (e) { w.querySelector('.vbody').innerHTML = `<p class="vnote">${esc(e.message)}</p>`; }
+}
+function bgOberflaeche() {
+  const w = $('#viewer'), n = BG.seiten.length, a = BG.winkel[BG.i];
+  w.innerHTML = `<div class="vbar bgbar"><b>Begradigen</b>
+    ${n > 1 ? `<button class="iconbtn" data-act="bg-seite" data-d="-1" ${BG.i ? '' : 'disabled'} aria-label="Vorige Seite">‹</button><span>Seite ${BG.i + 1} von ${n}</span><button class="iconbtn" data-act="bg-seite" data-d="1" ${BG.i < n - 1 ? '' : 'disabled'} aria-label="Nächste Seite">›</button>` : ''}
+    <label class="bgregler">Neigung <input type="range" id="bg-w" min="-15" max="15" step="0.1" value="${a}"><input type="number" id="bg-z" min="-15" max="15" step="0.1" value="${a}"> °</label>
+    <button class="btn sm" data-act="bg-auto" title="Neigung automatisch erkennen">Automatisch (${String(BG.auto[BG.i]).replace('.', ',')}°)</button>
+    <button class="btn sm" data-act="bg-null">0°</button>
+    ${n > 1 ? '<button class="btn sm" data-act="bg-alle" title="Diese Neigung für alle Seiten übernehmen">Für alle Seiten</button>' : ''}
+    <span class="sp"></span>
+    ${BG.vorhanden ? '<button class="btn sm" data-act="bg-zurueck" title="Begradigte Fassung verwerfen und wieder das Original zeigen">Original wiederherstellen</button>' : ''}
+    <button class="btn sm" data-act="vw-close">Abbrechen</button><button class="btn sm pri" data-act="bg-speichern">Speichern</button></div>
+    <div class="vbody bgbody"><canvas id="bg-c" aria-label="Vorschau der begradigten Seite"></canvas></div>
+    <p class="vnote bgnote">Die Linien helfen beim Ausrichten. Das Original bleibt unverändert; gespeichert wird eine begradigte Ansichtsfassung.</p>`;
+  requestAnimationFrame(bgZeichnen);
+}
+function bgZeichnen() {
+  const c = $('#bg-c'); if (!c) return;
+  const box = c.parentElement, dpr = window.devicePixelRatio || 1, q = BG.seiten[BG.i].c, quer = BG.rot % 180 !== 0;
+  const B = box.clientWidth - 32, H = box.clientHeight - 32, qw = quer ? q.height : q.width, qh = quer ? q.width : q.height, f = Math.min(B / qw, H / qh);
+  c.width = qw * f * dpr; c.height = qh * f * dpr; c.style.width = qw * f + 'px'; c.style.height = qh * f + 'px';
+  const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
+  g.save(); g.translate(c.width / 2, c.height / 2); g.rotate((BG.rot + BG.winkel[BG.i]) * Math.PI / 180);
+  g.drawImage(q, -q.width * f * dpr / 2, -q.height * f * dpr / 2, q.width * f * dpr, q.height * f * dpr); g.restore();
+  g.strokeStyle = 'rgba(37,99,235,.45)'; g.lineWidth = dpr;
+  for (let y = 28 * dpr; y < c.height; y += 28 * dpr) { g.beginPath(); g.moveTo(0, y); g.lineTo(c.width, y); g.stroke(); }
+  for (let x = 56 * dpr; x < c.width; x += 56 * dpr) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, c.height); g.stroke(); }
+}
+function bgWinkel(a) {
+  a = Math.max(-15, Math.min(15, Math.round((+a || 0) * 10) / 10)); BG.winkel[BG.i] = a;
+  const r = $('#bg-w'), z = $('#bg-z'); if (r && +r.value !== a) r.value = a; if (z && document.activeElement !== z) z.value = a;
+  bgZeichnen();
+}
+async function bgSpeichern() {
+  const leer = BG.winkel.every(a => Math.abs(a) < 0.05);
+  if (leer) { if (BG.vorhanden) await api(`dokumente/${BG.docId}/begradigt/entfernen`, {}); closeViewer(); await render(); toast(BG.vorhanden ? 'Wieder das Original.' : 'Nichts zu begradigen.'); return; }
+  toast('Begradigte Fassung wird gespeichert …');
+  let daten;
+  if (BG.istPdf) {
+    const {PDFDocument} = await skriptLaden('/pdflib/pdf-lib.min.js', 'PDFLib');
+    const quelle = await PDFDocument.load(BG.bytes, {ignoreEncryption: true}), ziel = await PDFDocument.create();
+    for (const [i, s] of BG.seiten.entries()) {
+      if (Math.abs(BG.winkel[i]) < 0.05) { const [kopie] = await ziel.copyPages(quelle, [i]); ziel.addPage(kopie); continue; }
+      const jpg = await (await new Promise(r => gedrehteLeinwand(s.c, BG.winkel[i]).toBlob(r, 'image/jpeg', 0.9))).arrayBuffer();
+      const bild = await ziel.embedJpg(jpg), seite = ziel.addPage(s.pt);
+      seite.drawImage(bild, {x: 0, y: 0, width: s.pt[0], height: s.pt[1]});
+    }
+    daten = await ziel.save();
+  } else {
+    daten = await new Promise(r => gedrehteLeinwand(BG.seiten[0].c, BG.winkel[0]).toBlob(r, BG.png ? 'image/png' : 'image/jpeg', 0.92));
+  }
+  const res = await holen(`/api/dokumente/${BG.docId}/begradigt`, {method: 'POST', body: daten, headers: {'X-Korrespondenz': 'lokal', 'Content-Type': 'application/octet-stream'}});
+  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || 'Speichern fehlgeschlagen.');
+  closeViewer(); await render(); toast('Begradigt gespeichert. Das Original bleibt unverändert.');
 }
 async function alsDatei(d) {
   if (!d.umwandeln) return new File([d.daten], d.name, {type: d.mime || ''});
@@ -1486,7 +1633,8 @@ async function mailTexte() {  // E-Mails zeigen ihren Text statt der Rohdatei
 function openViewer(docId, title) {
   if (istMail(docId)) { modal(title || 'E-Mail', `<div class="notecard mailtext" data-mail="${docId}" style="white-space:pre-wrap;max-height:65vh;overflow:auto">Wird geladen …</div><div><a class="btn sm" href="/api/documents/${docId}/original" download>Original (.eml) speichern</a></div>`, null, '', 'wide'); mailTexte(); return; }
   const w = $('#viewer');
-  w.innerHTML = `<div class="vbar"><b>${esc(title || 'Original')}</b><a class="btn sm" href="/api/documents/${docId}/original" target="_blank" rel="noopener">In neuem Fenster</a><button class="btn sm" data-act="vw-close">Schließen</button></div>
+  const dv = dokFinden(docId), extra = dv && kombinierbar(dv) ? `<button class="btn sm" data-act="begradigen" data-doc="${docId}">${I('gerade')}Begradigen</button><button class="btn sm" data-act="dok-drucken" data-doc="${docId}">${I('print')}Drucken</button>` : '';
+  w.innerHTML = `<div class="vbar"><b>${esc(title || 'Original')}</b>${extra}<a class="btn sm" href="/api/documents/${docId}/original" target="_blank" rel="noopener">In neuem Fenster</a><button class="btn sm" data-act="vw-close">Schließen</button></div>
    <div class="vbody" style="padding:0">${(() => { const d = [...D.inbox, ...(D.akte?.dokumente || []), ...D.archiv].find(x => x.id === +docId);
      return d && d.mime === 'application/pdf' ? `<div class="seiten" data-pdf="${docId}" data-rot="0">Wird geladen …</div>` : originalHtml(d || {id: docId}, 'Original', true); })()}</div>`;
   w.hidden = false; w.querySelector('[data-act=vw-close]').focus();
@@ -1919,6 +2067,14 @@ document.addEventListener('click', async ev => {
   case 'ib-manual': { const v = val('mv-' + id); if (v === '__new') newVorgang(nv => assign(id, nv)); else try { await assign(id, v); } catch (e) { toast(e.message); } break; }
   case 'view': openViewer(el.dataset.doc, el.closest('tr')?.querySelector('b')?.textContent || D.inbox.find(p => p.id === +el.dataset.doc)?.titel); break;
   case 'vw-close': closeViewer(); break;
+  case 'begradigen': begradigen(+el.dataset.doc); break;
+  case 'dok-drucken': dokDrucken(+el.dataset.doc); break;
+  case 'bg-seite': BG.i = Math.max(0, Math.min(BG.seiten.length - 1, BG.i + +el.dataset.d)); bgOberflaeche(); break;
+  case 'bg-auto': bgWinkel(BG.auto[BG.i]); break;
+  case 'bg-null': bgWinkel(0); break;
+  case 'bg-alle': BG.winkel = BG.winkel.map(() => BG.winkel[BG.i]); toast('Neigung für alle Seiten übernommen.'); break;
+  case 'bg-zurueck': try { await api(`dokumente/${BG.docId}/begradigt/entfernen`, {}); closeViewer(); await render(); toast('Begradigte Fassung verworfen – wieder das Original.'); } catch (err) { toast(err.message); } break;
+  case 'bg-speichern': try { el.disabled = true; await bgSpeichern(); } catch (err) { el.disabled = false; toast(err.message); } break;
   case 'tsort': { const k = 'sort' + el.dataset.t, cur = S[k]; S[k] = cur.k === el.dataset.k ? {k: cur.k, d: -cur.d} : {k: el.dataset.k, d: 1}; await render(); break; }
   case 'suche-auf': { const box = el.closest('.search'); box.classList.add('offen'); $('#q').focus(); break; }
   case 'filteransicht': try { D.ui = await api('oberflaeche', {filteransicht: (D.ui || {}).filteransicht === 'menue' ? 'chips' : 'menue'}); } catch (e) { toast(e.message); }
@@ -2105,6 +2261,7 @@ document.addEventListener('input', ev => {
   }
   if (el.dataset.ib) { const d = draft[+el.dataset.id]; if (d) d[el.dataset.ib] = el.value; }
   if (el.dataset.fr) { const f = draft[+el.dataset.id]?.fristen[+el.dataset.i]; if (f) f[el.dataset.fr] = el.type === 'checkbox' ? el.checked : el.value; }
+  if (el.id === 'bg-w' || el.id === 'bg-z') bgWinkel(el.value);
   if (el.id === 'q') search(el.value.trim());
   if (el.id === 'abq') { S.abq = el.value; const p = el.selectionStart; zeichne(vAb); const i = $('#abq'); i.focus(); i.setSelectionRange(p, p); }
   if (el.id === 'atext') { S.aText = el.value; const p = el.selectionStart; zeichne(vArchiv); const i = $('#atext'); i.focus(); i.setSelectionRange(p, p); }

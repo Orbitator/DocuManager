@@ -380,6 +380,13 @@ Teil 2 (umgesetzt, Schemaversion 7):
   **Druck wie aus der Vorschau-App**: Das Programmfenster erzeugt zuerst eine A4-PDF und druckt diese über PDFKit
   mit den normalen Rändern des Druckers. Der direkte Druck der Webansicht (randlos, eigene Seitenmaße) meldete
   der Drucker als falsches Papierformat. Rückfall auf den direkten Druck, falls die PDF nicht entsteht.
+- 0.32.0: **Dokumente begradigen und drucken** (PDF und Bilder). „Begradigen“ misst die Schräglage jeder Seite
+  automatisch (Zeilenprofil) und zeigt eine Vorschau mit Hilfslinien; die Neigung lässt sich je Seite von Hand
+  (±15°, 0,1°-Schritte) oder für alle Seiten setzen. Gespeichert wird eine begradigte Ansichtsfassung
+  `Ansicht/<sha256>.begradigt.(pdf|jpg|png)` – das Original bleibt unverändert, „Original wiederherstellen“ verwirft
+  sie. Ungeneigte PDF-Seiten werden unverändert übernommen. Anzeige, Kombinieren und Druck nutzen die begradigte
+  Fassung (`?fassung=ansicht` bzw. `?fassung=original` umgehen sie). „Drucken“ bringt das Dokument auf DIN A4 und
+  druckt es im Programmfenster über PDFKit (wie die Vorschau-App), im Browser über den Druckdialog.
 
 Die Trennung zwischen „Vorgänge“ (echte Daten) und „Beispiele“ (Demo) entfällt. Die Ansichten aus dem
 Prototyp arbeiten mit echten Daten: Übersicht, Posteingang, Vorgangsakte mit Chronik und Vorschau,

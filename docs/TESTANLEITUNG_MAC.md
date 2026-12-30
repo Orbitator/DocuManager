@@ -235,6 +235,9 @@ Erst wenn Schritt 2 bis 4 funktionieren. Die bisherige Anwendung vorher beenden.
    der Drucker meldet kein falsches Format. Ebenso „Als PDF sichern“: Die PDF hat 210 × 297 mm
    (Vorschau → Werkzeuge → Informationen).
 6. (ab 0.30.5) Der Druckdialog erscheint **auf Deutsch** und zeigt Papierformat „A4“ und eine Vorschau.
+10. (ab 0.32.0) Einen schief gescannten Brief öffnen (Knopf „Original“ bzw. „Groß öffnen“), **Begradigen** wählen:
+    Die Neigung ist vorgeschlagen, die Zeilen liegen parallel zu den Hilfslinien. Speichern – die Anzeige ist
+    gerade. **Drucken** öffnet den macOS-Druckdialog mit A4; der Drucker meldet kein falsches Papierformat.
 9. (ab 0.31.0) Brief drucken: Kurz nach dem Klick erscheint der Druckdialog mit **A4**; der Drucker meldet kein
    falsches Papierformat (gleiches Ergebnis wie beim Druck einer PDF aus der Vorschau-App). Ein versendeter Brief
    hat den Knopf **Duplizieren**: Es öffnet sich ein neuer Entwurf mit demselben Text und Empfänger.

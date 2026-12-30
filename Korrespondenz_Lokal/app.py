@@ -63,7 +63,7 @@ document.getElementById('f').onsubmit = async e => { e.preventDefault();
 
 def sitzungs_token():
     return hashlib.sha256(("documanager-sitzung:" + (PASSWORT or "")).encode()).hexdigest()
-APP_VERSION = "DocuManager 0.31.0 · Brief duplizieren, Druck wie aus der Vorschau"
+APP_VERSION = "DocuManager 0.32.0 · Dokumente begradigen und drucken"
 MAX_UPLOAD = 25 * 1024 * 1024
 MIN_MACOS = "14.0"
 SCHEMA_VERSION = 16
@@ -554,6 +554,34 @@ class Store:
         with closing(self.connect()) as db:
             row = db.execute("SELECT * FROM dokument WHERE id=?", (document_id,)).fetchone()
             return dict(row) if row else None
+
+    # Von Hand begradigte Fassung (Ordner „Ansicht“, <sha256>.begradigt.<endung>); das Original bleibt unverändert.
+    BEGRADIGT_ENDUNGEN = {b"%PDF": ".pdf", b"\xff\xd8\xff": ".jpg", b"\x89PNG": ".png"}
+
+    def begradigt(self, document_id):
+        row = self.document(document_id)
+        if not row:
+            return None
+        return next((p for e in self.BEGRADIGT_ENDUNGEN.values()
+                     if (p := self.ansicht / f"{row['sha256']}.begradigt{e}").is_file()), None)
+
+    def begradigt_speichern(self, document_id, inhalt):
+        row = self.document(document_id)
+        if not row:
+            raise ValueError("Dokument nicht gefunden.")
+        endung = next((e for k, e in self.BEGRADIGT_ENDUNGEN.items() if inhalt.startswith(k)), None)
+        if not endung:
+            raise ValueError("Die begradigte Fassung muss eine PDF-, JPEG- oder PNG-Datei sein.")
+        self.begradigt_entfernen(document_id)
+        self.ansicht.mkdir(exist_ok=True)
+        ziel = self.ansicht / f"{row['sha256']}.begradigt{endung}"
+        stage = ziel.with_suffix(ziel.suffix + ".tmp")
+        stage.write_bytes(inhalt)
+        os.replace(stage, ziel)
+
+    def begradigt_entfernen(self, document_id):
+        while (alt := self.begradigt(document_id)) is not None:
+            alt.unlink()
 
     def pages(self, document_id):
         with closing(self.connect()) as db:
@@ -1289,6 +1317,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json({"error": "Kein Vorschaubild."}, 404)
             else:
                 self.send_bytes(200, "image/jpeg" if bild[:2] == b"\xff\xd8" else "image/png", bild)
+        elif match := re.fullmatch(r"/api/dokumente/(\d+)/begradigt", path):
+            self.send_json({"begradigt": self.store.begradigt(int(match[1])) is not None})
         elif match := re.fullmatch(r"/api/documents/(\d+)/(original|pages)", path):
             doc_id = int(match[1])
             row = self.store.document(doc_id)
@@ -1299,8 +1329,14 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 file = self.store.uploads / row["dateipfad"]
                 ansicht = self.store.ansicht / row["ansicht"] if row["ansicht"] else None
-                unveraendert = dict(parse_qsl(urlsplit(self.path).query)).get("fassung") == "original"
-                if ansicht and ansicht.is_file() and not unveraendert:  # aufrecht gedrehte Ansichtsfassung
+                fassung = dict(parse_qsl(urlsplit(self.path).query)).get("fassung")
+                unveraendert = fassung == "original"
+                begradigt = self.store.begradigt(doc_id) if fassung not in ("original", "ansicht") else None
+                if begradigt:  # von Hand begradigte Fassung
+                    name = Path(row["dateiname"]).stem + " (begradigt)" + begradigt.suffix
+                    mime = {".pdf": "application/pdf", ".png": "image/png"}.get(begradigt.suffix, "image/jpeg")
+                    self.send_bytes(200, mime, begradigt.read_bytes(), "inline; filename*=" + encode_rfc2231(name, "utf-8"))
+                elif ansicht and ansicht.is_file() and not unveraendert:  # aufrecht gedrehte Ansichtsfassung
                     name = Path(row["dateiname"]).stem + " (gedreht)" + ansicht.suffix
                     mime = "application/pdf" if ansicht.suffix == ".pdf" else "image/jpeg"
                     self.send_bytes(200, mime, ansicht.read_bytes(), "inline; filename*=" + encode_rfc2231(name, "utf-8"))
@@ -1368,6 +1404,14 @@ class Handler(BaseHTTPRequestHandler):
             elif match := re.fullmatch(r"/api/cases/(\d+)/status", path):
                 self.store.change_case_status(int(match[1]), json.loads(self.read_body(4000))["status"])
                 self.send_json({"ok": True})
+            elif match := re.fullmatch(r"/api/dokumente/(\d+)/begradigt", path):
+                self.store.begradigt_speichern(int(match[1]), self.read_body(MAX_UPLOAD))
+                self.send_json({"begradigt": True})
+            elif match := re.fullmatch(r"/api/dokumente/(\d+)/begradigt/entfernen", path):
+                self.store.begradigt_entfernen(int(match[1]))
+                if self.headers.get("Content-Length", "0") != "0":
+                    self.read_body(4000)
+                self.send_json({"begradigt": False})
             elif path == "/api/posteingang/dokumente":
                 doc_id, created = self.ablegen(None)
                 self.send_json({"id": doc_id, "created": created}, 201 if created else 200)
@@ -1963,6 +2007,19 @@ def test_foundation(folder):
     gedreht.process_pending()
     assert gedreht.document(bdoc)["ansicht"].endswith(".jpg")
     # Fehlgeschlagene erneute Erkennung löscht vorhandenen Text nicht
+    # Von Hand begradigte Fassung: neben dem Original abgelegt, ersetzbar und entfernbar
+    assert gedreht.begradigt(bdoc) is None
+    gedreht.begradigt_speichern(bdoc, b"%PDF-1.7 begradigt")
+    gedreht.begradigt_speichern(bdoc, b"\xff\xd8\xff\xe0 begradigt")
+    assert gedreht.begradigt(bdoc).name.endswith(".begradigt.jpg") and len(list(gedreht.ansicht.glob("*.begradigt.*"))) == 1
+    try:
+        gedreht.begradigt_speichern(bdoc, b"kein Bild")
+        raise AssertionError("ungültige begradigte Fassung angenommen")
+    except ValueError:
+        pass
+    assert (gedreht.uploads / gedreht.document(bdoc)["dateipfad"]).read_bytes() == b"\xff\xd8\xff\xe0 original"
+    gedreht.begradigt_entfernen(bdoc)
+    assert gedreht.begradigt(bdoc) is None and not list(gedreht.ansicht.glob("*.tmp"))
     gedreht.ocr = folder / "fehlt"
     gedreht.retry_ocr(bdoc)
     gedreht.process_pending()
