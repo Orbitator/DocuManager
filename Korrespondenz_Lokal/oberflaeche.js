@@ -549,7 +549,7 @@ function vList() {
   else if (S.vGroup === 'status') groups.sort((x, y) => ST_ORDER.map(stLabel).indexOf(x.k) - ST_ORDER.map(stLabel).indexOf(y.k));
   else if (S.vGroup && S.vGroup !== 'keine') groups.sort((x, y) => cmp(x.k, y.k));
   const thead = `<thead><tr>${sortTh('V','titel','Vorgang')}${sortTh('V','prio','Priorität')}${sortTh('V','bereich','Bereich')}${sortTh('V','status','Status')}${sortTh('V','frist','Nächste Frist')}${sortTh('V','akt','Zuletzt')}<th><span class="sr">Aktionen</span></th></tr></thead>`;
-  const row = c => `<tr data-act="open-v" data-id="${c.id}"><td><b>${esc(c.titel)}</b><div class="muted" style="font-size:12.5px">${c.dokumente} Dokument${c.dokumente === 1 ? '' : 'e'}${c.dokumente ? ' · ' : ''}${typBadges(c.typen)}${(c.empfaenger || []).length ? ` · an ${esc(c.empfaenger.join(', '))}` : ''}</div></td>
+  const row = c => `<tr data-act="open-v" data-id="${c.id}"><td><b>${esc(c.titel)}</b><div class="muted" style="font-size:12.5px">${anzahlText(c)}${c.dokumente ? ' · ' : ''}${typBadges(c.typen)}${(c.empfaenger || []).length ? ` · an ${esc(c.empfaenger.join(', '))}` : ''}</div></td>
    <td>${prioPill(c.prioritaet)}</td><td>${esc((c.bereiche || [c.bereich]).join(', '))}</td>
    <td><span class="st-${dringend(c.status) ? 'dringend' : ST_KEY[c.status] || 'offen'}" style="display:flex;align-items:center;gap:6px;font-size:13px"><span class="dot"></span><span style="color:var(--fg)">${esc(stLabel(c.status))}</span></span></td>
    <td class="num">${c.naechste_frist ? `<span style="color:${tage(c.naechste_frist) < 0 ? 'var(--crit)' : tage(c.naechste_frist) <= 7 ? 'var(--warn)' : 'inherit'}">${dt(c.naechste_frist)}</span>` : '–'}</td><td class="num" title="Angelegt am ${dt((c.angelegt_am || '').slice(0, 10))}">${dt(zuletzt(c).slice(0, 10))}</td>
@@ -599,7 +599,7 @@ function vAkte() {
    <div class="refs">${a.referenzen.map(r => `<span class="chip"><em>${esc(r.bezeichnung)}</em> <span class="num">${esc(r.wert)}</span>${r.kontakt_id ? ` <em>· ${esc(kontaktName(r.kontakt_id))}</em>` : ''}</span>`).join('')}
     ${a.beteiligte.filter(b => !a.referenzen.some(r => r.kontakt_id === b.kontakt_id)).map(b => `<button class="chip" data-act="contact" data-id="${b.kontakt_id}">${esc(b.kurzname || b.name)}${b.rolle ? ` <em>· ${esc(b.rolle)}</em>` : ''}</button>`).join('')}
 </div>
-   <div class="tabs" role="tablist">${[['chronik','Chronik'],['dokumente','Dokumente',a.dokumente.length],['beteiligte','Beteiligte',a.beteiligte.length],['fristen','Fristen',a.fristen.filter(f => !f.erledigt_am).length]].map(([id, l, n]) => `<button role="tab" data-act="tab" data-id="${id}" class="${S.tab === id ? 'on' : ''}" aria-selected="${S.tab === id}">${l}${n != null ? `<span class="n num">${n}</span>` : ''}</button>`).join('')}</div>`;
+   <div class="tabs" role="tablist">${[['chronik','Chronik'],['dokumente','Dokumente',a.dokumente.length + eigeneBriefe(a).length],['beteiligte','Beteiligte',a.beteiligte.length],['fristen','Fristen',a.fristen.filter(f => !f.erledigt_am).length]].map(([id, l, n]) => `<button role="tab" data-act="tab" data-id="${id}" class="${S.tab === id ? 'on' : ''}" aria-selected="${S.tab === id}">${l}${n != null ? `<span class="n num">${n}</span>` : ''}</button>`).join('')}</div>`;
   let body = '';
   if (S.tab === 'chronik') body = `<div class="akte"><div class="l">${teilSwitch()}${fristCards()}${chronik()}</div><div class="r"><div class="sticky">${preview()}</div></div></div>`;
   if (S.tab === 'dokumente') body = docTable();
@@ -837,9 +837,9 @@ async function compose(bezugId, editId, vorschlag) {
     <div id="m-kiexliste" class="ck-datum" style="text-align:left"></div>
     <div id="m-kibew" class="kibew" hidden></div>
     <label>Brieftext<textarea id="m-body" class="cz-body">${esc(edit ? edit.text || '' : '')}</textarea></label>
-    ${anl.length ? `<label>Anlagen</label><div class="stack" style="gap:4px">${anl.map(e => `<label class="chk"><input type="checkbox" class="m-att" value="${esc(e.titel)}" data-doc="${e.dokument_id}" ${(b.anlagen || []).includes(e.titel) ? 'checked' : ''}>${esc(e.titel)} vom ${dt(e.ereignis_datum)}</label>`).join('')}</div>` : ''}
+    ${anl.length ? `<label>Anlagen</label><div class="stack cz-anlagen">${anl.map(e => `<label class="chk"><input type="checkbox" class="m-att" value="${esc(e.titel)}" data-doc="${e.dokument_id}" ${(b.anlagen || []).includes(e.titel) ? 'checked' : ''}><span>${esc(e.titel)} <span class="datum">· ${dt(e.ereignis_datum)}</span></span></label>`).join('')}</div>` : ''}
     <div class="notecard" id="m-kihinweis" style="margin:0;font-size:13px" ${vorschlag && vorschlag.hinweise ? '' : 'hidden'}>${vorschlag && vorschlag.hinweise ? `${I('ki')} <b>Hinweise von ${kiName()}:</b> ${esc(vorschlag.hinweise)}` : ''}</div>
-    ${edit && edit.versendet_als ? '' : `<div class="stack" style="gap:4px"><div class="cz-weg"><span>Versand</span><span class="seg" role="group" aria-label="Versandweg"><button type="button" data-weg="post">Post</button><button type="button" data-weg="email">E-Mail</button></span></div>
+    ${edit && edit.versendet_als ? '' : `<div class="stack cz-optionen"><div class="cz-weg"><span>Versand</span><span class="seg" role="group" aria-label="Versandweg"><button type="button" data-weg="post">Post</button><button type="button" data-weg="email">E-Mail</button></span></div>
      <span id="m-mailopt" class="stack" hidden style="gap:4px"><label>E-Mail an<input id="m-mailan" type="email" placeholder="name@beispiel.de (leer: in Mail eintragen)"></label>
       <label class="chk"><input type="checkbox" id="m-mailpdf" checked>Brief als PDF anhängen</label>
       ${anl.length ? '<label class="chk"><input type="checkbox" id="m-mailanl" checked>Ausgewählte Anlagen anhängen</label>' : ''}
@@ -1262,12 +1262,17 @@ function chatModal(text, quelle) {
     return false;
   }, 'Übernehmen');
 }
+// Selbst verfasste Briefe zählen als Dokumente des Vorgangs (je Brief der Entwurf; der Versand ist dessen Kopie)
+const eigeneBriefe = a => a.eintraege.filter(e => e.art === 'entwurf' && e.brief);
+const anzahlText = c => [`${c.dokumente} Dokument${c.dokumente === 1 ? '' : 'e'}`, ...(c.briefe ? [`${c.briefe} Brief${c.briefe === 1 ? '' : 'e'}`] : [])].join(' · ');
 function docTable() {
   const a = D.akte, so = S.sortD;
   const key = {titel: d => d.titel, datei: d => d.dateiname, datum: d => d.angelegt_am, text: d => d.ocr_status}[so.k];
   const rows = [...a.dokumente].sort((x, y) => cmp(key(x), key(y)) * so.d).map(d => `<tr data-act="doc-open" data-doc="${d.id}"><td><span class="docname" style="align-items:center">${typIcon(d.mime)}<b>${esc(d.titel)}</b></span></td><td>${esc(d.dateiname)}</td><td class="num">${dt(d.angelegt_am)}</td><td>${esc(d.ocr_status)}</td>
     <td style="white-space:nowrap"><button class="iconbtn sm" data-act="doc-move" data-doc="${d.id}" title="In anderen Vorgang verschieben" aria-label="${esc(d.titel)} verschieben">${I('move')}</button><button class="iconbtn sm" data-act="doc-remove" data-doc="${d.id}" title="Aus diesem Vorgang löschen" aria-label="${esc(d.titel)} löschen">${I('trash')}</button></td></tr>`).join('');
-  return `<div style="margin-top:18px" class="tbl-wrap"><table><thead><tr>${sortTh('D','titel','Dokument')}${sortTh('D','datei','Datei')}${sortTh('D','datum','Abgelegt')}${sortTh('D','text','Text')}<th><span class="sr">Aktionen</span></th></tr></thead><tbody>${rows || '<tr><td colspan="5" class="muted">Noch keine Dokumente.</td></tr>'}</tbody></table></div>`;
+  const briefe = eigeneBriefe(a).sort((x, y) => y.ereignis_datum.localeCompare(x.ereignis_datum)).map(e => `<tr data-act="brief-zeigen" data-id="${e.id}"><td><span class="docname" style="align-items:center">${I('draft')}<b>${esc(e.titel)}</b></span></td><td>Brief (DocuManager)</td><td class="num">${dt(e.ereignis_datum)}</td><td>${e.versendet_als ? 'versendet' : 'Entwurf'}</td>
+    <td style="white-space:nowrap"><a class="btn sm" href="/api/eintraege/${e.id}/brief?drucken=1" target="_blank" rel="noopener" onclick="event.stopPropagation()">Drucken oder PDF</a></td></tr>`).join('');
+  return `<div style="margin-top:18px" class="tbl-wrap"><table><thead><tr>${sortTh('D','titel','Dokument')}${sortTh('D','datei','Datei')}${sortTh('D','datum','Abgelegt')}${sortTh('D','text','Text')}<th><span class="sr">Aktionen</span></th></tr></thead><tbody>${rows + briefe || '<tr><td colspan="5" class="muted">Noch keine Dokumente.</td></tr>'}</tbody></table></div>`;
 }
 function beteiligteTab() {
   const a = D.akte;
@@ -1313,7 +1318,7 @@ function vArchivVorgaenge() {  // archivierte (erledigte) Vorgänge, von hier zu
   ${archivUmschalter()}
   <div style="margin:12px 0"><input class="inp" id="atext" type="search" placeholder="Im Archiv filtern" value="${esc(S.aText)}" style="max-width:260px" aria-label="Im Archiv filtern"></div>
   ${liste.length ? `<div class="tbl-wrap"><table><thead><tr><th>Vorgang</th><th>Bereich</th><th>Dokumente</th><th>Zuletzt</th><th><span class="sr">Aktionen</span></th></tr></thead><tbody>
-    ${liste.map(c => `<tr><td><a href="#akte-${c.id}"><b>${esc(c.titel)}</b></a></td><td>${esc(c.bereich)}</td><td class="num">${c.dokumente || 0}</td><td class="num">${dt(zuletzt(c).slice(0, 10))}</td>
+    ${liste.map(c => `<tr><td><a href="#akte-${c.id}"><b>${esc(c.titel)}</b></a></td><td>${esc(c.bereich)}</td><td class="num">${(c.dokumente || 0) + (c.briefe || 0)}</td><td class="num">${dt(zuletzt(c).slice(0, 10))}</td>
       <td style="white-space:nowrap;text-align:right"><a class="btn sm ghost" href="#akte-${c.id}">Öffnen</a> <button class="btn sm" data-act="v-zurueck" data-id="${c.id}">${I('restore')}Zurück in Vorgänge</button></td></tr>`).join('')}
     </tbody></table></div>` : '<p class="muted">Keine archivierten Vorgänge.</p>'}`;
 }
@@ -1926,6 +1931,7 @@ document.addEventListener('click', async ev => {
   case 'tab': S.tab = el.dataset.id; await render(); break;
   case 'teil': S.teil = el.dataset.id === 'all' ? 'all' : +el.dataset.id; S.entry = null; paintAkte(); break;
   case 'ktype': S.ktype = el.dataset.id; S.entry = null; paintAkte(); break;
+  case 'brief-zeigen': S.tab = 'chronik'; S.entry = id; await render(); break;
   case 'entry': if (S.entry !== id) { S.entry = id; paintAkte(); if (innerWidth <= 1100) document.querySelector('.akte .r')?.scrollIntoView({behavior: 'smooth'}); } break;
   case 'teil-add': modal('Teilvorgang hinzufügen', `<label>Name<input id="m-tn" maxlength="120" placeholder="z. B. Heckschaden"></label><div class="two"><label>Status<select id="m-ts">${statusOptions('Offen')}</select></label><label>Zuständig<input id="m-tz" value="Ich"></label></div><label>Nächster Schritt<input id="m-tx"></label>`, async () => {
       if (!val('m-tn').trim()) { $('#m-tn').focus(); return false; }

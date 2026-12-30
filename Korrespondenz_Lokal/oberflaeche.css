@@ -575,3 +575,9 @@ button.norm{font:inherit;color:var(--accent,#2f4bd0);background:none;border:0;pa
 .kistatus.blink{animation:ksblink 1.2s ease 2}
 @keyframes ksblink{50%{background:var(--warn-soft);color:var(--fg)}}
 @page{size:A4}  /* Druck aus dem Browser: immer DIN A4 */
+/* Kästchen in Dialogen: Häkchen links neben dem Text (die allgemeine Feld-Regel stellte sie untereinander) */
+.modal label.chk,.compose .stack label.chk{flex-direction:row;align-items:flex-start;gap:9px;font-size:13.5px;color:var(--fg);line-height:1.4;cursor:pointer}
+.modal label.chk>input,.compose .stack label.chk>input{flex:none;width:auto;padding:0;margin:2px 0 0;border:0;background:none}
+.cz-anlagen{border:1px solid var(--line);border-radius:10px;padding:8px 12px;max-height:190px;overflow:auto;background:var(--surface);gap:6px!important}
+.cz-anlagen .datum{color:var(--muted);white-space:nowrap}
+.cz-optionen{border:1px solid var(--line);border-radius:10px;padding:10px 12px;gap:8px!important;background:var(--surface)}

@@ -655,6 +655,7 @@ class Akte:
             eintraege = q("""SELECT * FROM eintrag WHERE vorgang_id=? AND geloescht_am IS NULL
                 ORDER BY ereignis_datum DESC, id DESC""", vorgang_id)
             for e in eintraege:
+                e["titel"] = (e["titel"] or "").replace("**", "").strip() or e["titel"]  # ältere Titel mit Fettmarken
                 e["brief"] = json.loads(e["brief"]) if e.get("brief") else None
                 e["teile"] = [r["teilvorgang_id"] for r in q(
                     "SELECT teilvorgang_id FROM eintrag_teil WHERE eintrag_id=? ORDER BY teilvorgang_id", e["id"])]
@@ -876,7 +877,7 @@ class Akte:
     def eintrag_anlegen(self, vorgang_id, data):
         typ = self._typ(data.get("typ"))
         art = _choice(data.get("art") or ("notiz" if typ else None), EINTRAG_ARTEN, "Art")
-        titel = _text(data.get("titel"), "Titel", 200, True)
+        titel = _text(data.get("titel"), "Titel", 200, True).replace("**", "").strip() or "Eintrag"  # Fettmarken nur im Brieftext
         datum = _date(data.get("datum"), "Ereignisdatum", False) or self.today()
         richtung = data.get("richtung")
         if richtung is not None:
@@ -904,7 +905,7 @@ class Akte:
                 raise ValueError("Eintrag nicht gefunden.")
             felder = {}
             if "titel" in data:
-                felder["titel"] = _text(data["titel"], "Titel", 200, True)
+                felder["titel"] = _text(data["titel"], "Titel", 200, True).replace("**", "").strip() or "Eintrag"
             if "datum" in data:
                 felder["ereignis_datum"] = _date(data["datum"], "Ereignisdatum")
             if "text" in data:
@@ -1915,6 +1916,8 @@ def test_akte(store):
     mit_brief = akte.eintrag_anlegen(kia, {"art": "entwurf", "titel": "Mahnung", "datum": heute, "teile": [heck],
                                            "brief": {"empfaenger": "Allsicher AG\nPostfach 1\n50668 Köln"}})
     ohne_brief = akte.eintrag_anlegen(kia, {"art": "entwurf", "titel": "Notiz an Werkstatt", "datum": heute, "teile": [heck]})
+    fett_titel = akte.eintrag_anlegen(kia, {"art": "entwurf", "titel": "**Widerspruch**", "datum": heute, "teile": [heck]})
+    assert {e["id"]: e for e in akte.akte(kia)["eintraege"]}[fett_titel]["titel"] == "Widerspruch"  # keine Sternchen im Titel
     aus1, aus2 = akte.versand_erfassen(mit_brief, {"art": "Post"}), akte.versand_erfassen(ohne_brief, {"art": "Post"})
     alle = {e["id"]: e for e in akte.akte(kia)["eintraege"]}
     assert alle[aus1]["versand"]["empfaenger"] == "Allsicher AG\nPostfach 1\n50668 Köln", alle[aus1]["versand"]

@@ -364,6 +364,10 @@ Teil 2 (umgesetzt, Schemaversion 7):
   `de.lproj`). Ohne diese Angabe zeigte macOS den Druckdialog englisch und mit US-Voreinstellungen (Papier
   Letter). Der Dialog zeigt Papierformat, Ausrichtung und Vorschau; das Fenster wird zusätzlich gegen
   ApplicationServices gelinkt (Papierliste des Druckers).
+- 0.30.6: **Druck aus der Briefvorschau** öffnet den Brief allein in einem eigenen Fenster (vorher druckte das
+  Programmfenster die ganze Akte). **Eigene Briefe zählen als Dokumente**: Vorgangsliste „0 Dokumente · 2 Briefe“,
+  Reiter „Dokumente“ mit den Briefen (Öffnen, Drucken oder PDF). Kästchen in Dialogen stehen wieder links neben
+  dem Text; Anlagen und Versandoptionen im Briefdialog übersichtlich gruppiert. Titel ohne `**`-Fettmarken.
 
 Die Trennung zwischen „Vorgänge“ (echte Daten) und „Beispiele“ (Demo) entfällt. Die Ansichten aus dem
 Prototyp arbeiten mit echten Daten: Übersicht, Posteingang, Vorgangsakte mit Chronik und Vorschau,

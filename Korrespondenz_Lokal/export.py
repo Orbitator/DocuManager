@@ -215,7 +215,7 @@ body{{margin:0;background:#eceef3;font-family:Arial,"Helvetica Neue",Helvetica,s
   .inhalt>:last-child{{margin-bottom:0}}}}
 </style></head><body>
 <div class="leiste">{'Versendet' if e.get('art') == 'ausgang' else 'Entwurf'} · {esc(e.get('titel'))}<span style="flex:1"></span>
-<span style="opacity:.8">DIN 5008 · Anschrift im Sichtfenster</span><button onclick="print()">Drucken oder als PDF sichern</button></div>
+<span style="opacity:.8">DIN 5008 · Anschrift im Sichtfenster</span><button onclick="briefDrucken()">Drucken oder als PDF sichern</button></div>
 <div class="blatt">
 <div class="kopf">{kopf}</div>
 <div class="ruecksende">{esc(' · '.join(absender))}</div>
@@ -225,6 +225,10 @@ body{{margin:0;background:#eceef3;font-family:Arial,"Helvetica Neue",Helvetica,s
 <div class="inhalt"><p class="betreff">{esc(b.get('betreff') or e.get('titel'))}</p>{absaetze}
 {('<p class="anlagen"><b>Anlagen</b><br>' + '<br>'.join(esc(a) for a in anlagen) + '</p>') if anlagen else ''}</div>
 </div>
+<script>/* In der Vorschau (eingebettet in die Akte) würde print() die ganze Anwendung drucken:
+   dann den Brief allein in einem eigenen Fenster öffnen und dort drucken. */
+function briefDrucken(){{if(window.top!==window){{window.open(location.pathname+'?drucken=1','_blank');}}else{{print();}}}}
+</script>
 <script>/* Bildschirm: Blatt an die Fensterbreite anpassen; der Druck bleibt in Originalgröße */
 function passen(){{var b=document.querySelector('.blatt');b.style.zoom='';var f=Math.min(1,(innerWidth-24)/b.offsetWidth);b.style.zoom=f<1?f:'';}}
 addEventListener('resize',passen);passen();addEventListener('beforeprint',function(){{document.querySelector('.blatt').style.zoom='';}});addEventListener('afterprint',passen);</script>
@@ -381,6 +385,7 @@ def test_export(store):
     assert e["brief"]["betreff"].startswith("Stellungnahme")
     seite = brief_html(e, "A. Mustermann\nLindenweg 4\n50733 Köln")
     assert "top:calc(55mm - var(--oben))" in seite and "@page{size:A4;margin:15mm 0 18mm 0}" in seite  # Sichtfenster, Rand ab Seite 2
+    assert 'onclick="briefDrucken()"' in seite and "window.top!==window" in seite  # in der Vorschau nur den Brief drucken
     assert "zoom:1!important;padding-bottom:0}" in seite and ".inhalt>:last-child{margin-bottom:0}" in seite  # keine leere Folgeseite
     gruss = brief_html({"titel": "T", "text": "Sehr geehrte Damen und Herren,\n\nText.\n\nMit freundlichen Grüßen\n\nA. Mustermann",
                         "brief": {"empfaenger": "X"}}, "A. Mustermann")

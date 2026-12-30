@@ -63,7 +63,7 @@ document.getElementById('f').onsubmit = async e => { e.preventDefault();
 
 def sitzungs_token():
     return hashlib.sha256(("documanager-sitzung:" + (PASSWORT or "")).encode()).hexdigest()
-APP_VERSION = "DocuManager 0.30.5 · Druckdialog deutsch mit A4"
+APP_VERSION = "DocuManager 0.30.6 · Briefe als Dokumente, Druck aus der Vorschau"
 MAX_UPLOAD = 25 * 1024 * 1024
 MIN_MACOS = "14.0"
 SCHEMA_VERSION = 16
@@ -476,6 +476,8 @@ class Store:
         with closing(self.connect()) as db:
             faelle = [dict(row) for row in db.execute("""SELECT v.*, (SELECT count(*) FROM dokument_vorgang dv
                 JOIN dokument d ON d.id=dv.dokument_id WHERE dv.vorgang_id=v.id AND d.geloescht_am IS NULL) AS dokumente,
+                (SELECT count(*) FROM eintrag e WHERE e.vorgang_id=v.id AND e.art='entwurf' AND e.brief IS NOT NULL
+                 AND e.geloescht_am IS NULL) AS briefe,
                 (SELECT max(e.erfasst_am) FROM eintrag e WHERE e.vorgang_id=v.id AND e.geloescht_am IS NULL) AS zuletzt
                 FROM vorgang v WHERE v.geloescht_am IS NULL AND v.system IS NULL ORDER BY v.id DESC""")]
             try:
