@@ -235,6 +235,8 @@ Erst wenn Schritt 2 bis 4 funktionieren. Die bisherige Anwendung vorher beenden.
    der Drucker meldet kein falsches Format. Ebenso „Als PDF sichern“: Die PDF hat 210 × 297 mm
    (Vorschau → Werkzeuge → Informationen).
 6. (ab 0.30.5) Der Druckdialog erscheint **auf Deutsch** und zeigt Papierformat „A4“ und eine Vorschau.
+8. (ab 0.30.8) In der Akte auf die Briefvorschau klicken, dann ⌫ drücken: Die Ansicht bleibt stehen. In einem
+   Textfeld löscht ⌫ wie gewohnt.
 7. (ab 0.30.4) Einen einseitigen Brief, der die Seite fast füllt, drucken: Es kommt **eine** Seite, keine leere zweite. Versand erfassen: Die Anschrift aus dem Brief ist vorgewählt, **Versand speichern** genügt.
 
 ## 19. Daten auf dem NAS (ab 0.30)

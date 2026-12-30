@@ -150,12 +150,20 @@ static void setzeA4(NSPrintInfo *info) {
   [u addScriptMessageHandler:self name:@"drucken"];
   [u addScriptMessageHandler:self name:@"beenden"];
   NSString *js = @"window.print = function () { window.webkit.messageHandlers.drucken.postMessage(1); };"
-                  "window.documanagerFenster = true;";
+                  "window.documanagerFenster = true;"
+                  // Rücklöschtaste (⌫) blättert nie zurück – auch nicht in Briefvorschau, PDF-Ansicht oder Druckfenster
+                  "document.addEventListener('keydown', function (e) {"
+                  "  if (e.key !== 'Backspace') return;"
+                  "  var t = e.target, feld = t && (t.isContentEditable || /^(TEXTAREA|SELECT)$/.test(t.tagName) ||"
+                  "    (t.tagName === 'INPUT' && !/^(checkbox|radio|button|submit|reset|file|image|range|color)$/.test(t.type)));"
+                  "  if (!feld) e.preventDefault();"
+                  "}, true);";
   [u addUserScript:[[WKUserScript alloc] initWithSource:js
                                           injectionTime:WKUserScriptInjectionTimeAtDocumentStart
                                        forMainFrameOnly:NO]];
   k.userContentController = u;
   k.preferences.javaScriptCanOpenWindowsAutomatically = YES;
+  @try { [k.preferences setValue:@NO forKey:@"backspaceKeyNavigationEnabled"]; } @catch (NSException *x) {}
   self.konfig = k;
   self.web = [self ansichtMit:k];
   self.haupt = [self fensterFuer:self.web titel:@"DocuManager" breite:1360 hoehe:880];
@@ -201,6 +209,7 @@ static void setzeA4(NSPrintInfo *info) {
 - (void)webView:(WKWebView *)w decidePolicyForNavigationAction:(WKNavigationAction *)a
     decisionHandler:(void (^)(WKNavigationActionPolicy))h {
   NSURL *u = a.request.URL;
+  if (a.navigationType == WKNavigationTypeBackForward) { h(WKNavigationActionPolicyCancel); return; }  // nie zurückblättern
   if (a.shouldPerformDownload) { h(WKNavigationActionPolicyDownload); return; }
   if ([self intern:u] || [u.scheme isEqualToString:@"about"] || [u.scheme isEqualToString:@"blob"] ||
       [u.scheme isEqualToString:@"data"]) {

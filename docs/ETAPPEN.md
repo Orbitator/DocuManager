@@ -372,6 +372,9 @@ Teil 2 (umgesetzt, Schemaversion 7):
   Ein versendeter Entwurf erscheint nicht mehr eigens in der Chronik; es bleibt der Eintrag „Versendet“ mit
   demselben Brief. Skript und Stil werden mit Versionskennung geladen (`?v=…`), damit das Programmfenster nach
   einem Update nicht die alte Darstellung zeigt.
+- 0.30.8: **Rücklöschtaste (⌫) blättert nie zurück**, auch nicht in Briefvorschau, PDF-Ansicht oder Druckfenster:
+  Das Programmfenster sperrt die Taste außerhalb von Eingabefeldern in jedem Rahmen, schaltet WebKits
+  Zurück-Belegung ab und lässt keine Zurück-/Vor-Navigation zu.
 
 Die Trennung zwischen „Vorgänge“ (echte Daten) und „Beispiele“ (Demo) entfällt. Die Ansichten aus dem
 Prototyp arbeiten mit echten Daten: Übersicht, Posteingang, Vorgangsakte mit Chronik und Vorschau,
