@@ -63,7 +63,7 @@ document.getElementById('f').onsubmit = async e => { e.preventDefault();
 
 def sitzungs_token():
     return hashlib.sha256(("documanager-sitzung:" + (PASSWORT or "")).encode()).hexdigest()
-APP_VERSION = "DocuManager 0.30.4 · Keine leere Seite nach einseitigen Briefen"
+APP_VERSION = "DocuManager 0.30.5 · Druckdialog deutsch mit A4"
 MAX_UPLOAD = 25 * 1024 * 1024
 MIN_MACOS = "14.0"
 SCHEMA_VERSION = 16

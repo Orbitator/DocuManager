@@ -360,6 +360,10 @@ Teil 2 (umgesetzt, Schemaversion 7):
 - 0.30.4: **Keine leere Folgeseite** bei gut gefüllten einseitigen Briefen: Im Druck entfallen der untere
   Innenabstand des Blatts (20 mm) und der Abstand nach dem letzten Absatz; den unteren Rand setzt `@page`.
   Druck und Vorschau verteilen damit gleich (Seite 1: 100–279 mm).
+- 0.30.5: **Druckdialog auf Deutsch**: Das Programmpaket ist deutsch lokalisiert (`CFBundleDevelopmentRegion de`,
+  `de.lproj`). Ohne diese Angabe zeigte macOS den Druckdialog englisch und mit US-Voreinstellungen (Papier
+  Letter). Der Dialog zeigt Papierformat, Ausrichtung und Vorschau; das Fenster wird zusätzlich gegen
+  ApplicationServices gelinkt (Papierliste des Druckers).
 
 Die Trennung zwischen „Vorgänge“ (echte Daten) und „Beispiele“ (Demo) entfällt. Die Ansichten aus dem
 Prototyp arbeiten mit echten Daten: Übersicht, Posteingang, Vorgangsakte mit Chronik und Vorschau,

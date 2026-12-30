@@ -356,7 +356,8 @@ static void setzeA4(NSPrintInfo *info) {
   info.horizontallyCentered = NO;
   info.verticallyCentered = NO;
   NSPrintOperation *op = [w printOperationWithPrintInfo:info];
-  op.showsPrintPanel = YES;
+  op.showsPrintPanel = YES;  // der macOS-Druckdialog (auf Deutsch, da das Programm deutsch lokalisiert ist)
+  op.printPanel.options |= NSPrintPanelShowsPaperSize | NSPrintPanelShowsOrientation | NSPrintPanelShowsPreview;
   op.showsProgressPanel = YES;
   op.view.frame = w.bounds;
   if (w.window) [op runOperationModalForWindow:w.window delegate:nil didRunSelector:nil contextInfo:nil];

@@ -42,7 +42,7 @@ fi
 
 # Programm „DocuManager.app“ erzeugen (lokal erzeugt, daher ohne Gatekeeper-Rückfrage)
 rm -rf "$app"
-mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources/de.lproj"  # deutsch: Druckdialog und Systemfenster auf Deutsch, Papier A4
 cat > "$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -54,10 +54,14 @@ cat > "$app/Contents/Info.plist" <<PLIST
   <key>CFBundleIconFile</key><string>DocuManager</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>1.0</string>
+  <key>CFBundleDevelopmentRegion</key><string>de</string>
+  <key>CFBundleLocalizations</key><array><string>de</string></array>
+  <key>CFBundleAllowMixedLocalizations</key><true/>
   <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>NSAppleEventsUsageDescription</key><string>DocuManager holt markierte E-Mails aus Apple Mail.</string>
 </dict></plist>
 PLIST
+print 'CFBundleDisplayName = "DocuManager";' > "$app/Contents/Resources/de.lproj/InfoPlist.strings"
 cat > "$app/Contents/MacOS/DocuManager" <<'LAUNCHER'
 #!/bin/zsh
 # Startet den lokalen DocuManager-Dienst und öffnet die Oberfläche im eigenen Programmfenster (ohne Browser).
@@ -111,7 +115,7 @@ chmod +x "$app/Contents/MacOS/DocuManager"
 
 # Eigenes Programmfenster (WebKit) bauen: DocuManager öffnet sich dann ohne Browser
 mkdir -p "$ziel/Daten/Logs"
-if /usr/bin/clang -fobjc-arc -O2 -mmacosx-version-min=14.0 -framework Cocoa -framework WebKit \
+if /usr/bin/clang -fobjc-arc -O2 -mmacosx-version-min=14.0 -framework Cocoa -framework WebKit -framework ApplicationServices \
      "$ziel/fenster.m" -o "$app/Contents/MacOS/DocuManagerFenster" 2> "$ziel/Daten/Logs/fenster_bau.log"; then
   print "Eigenes Programmfenster eingerichtet (ohne Browser)."
 else
