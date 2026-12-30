@@ -63,7 +63,7 @@ document.getElementById('f').onsubmit = async e => { e.preventDefault();
 
 def sitzungs_token():
     return hashlib.sha256(("documanager-sitzung:" + (PASSWORT or "")).encode()).hexdigest()
-APP_VERSION = "DocuManager 0.30.6 · Briefe als Dokumente, Druck aus der Vorschau"
+APP_VERSION = "DocuManager 0.30.7 · Gedruckte Briefe gelten als versendet"
 MAX_UPLOAD = 25 * 1024 * 1024
 MIN_MACOS = "14.0"
 SCHEMA_VERSION = 16
@@ -1190,7 +1190,12 @@ class Handler(BaseHTTPRequestHandler):
                   "/pdfjs/pdf.worker.min.js": ("pdfjs/pdf.worker.min.js", "text/javascript; charset=utf-8")}
         if path in static:
             name, mime = static[path]
-            self.send_bytes(200, mime, (ROOT / name).read_bytes())
+            inhalt = (ROOT / name).read_bytes()
+            if path == "/":  # Versionskennung an Skript und Stil: nach einem Update lädt das Fenster sicher die neuen Dateien
+                kennung = hashlib.sha256(APP_VERSION.encode()).hexdigest()[:10].encode()
+                inhalt = inhalt.replace(b'href="/oberflaeche.css"', b'href="/oberflaeche.css?v=' + kennung + b'"')
+                inhalt = inhalt.replace(b'src="/oberflaeche.js"', b'src="/oberflaeche.js?v=' + kennung + b'"')
+            self.send_bytes(200, mime, inhalt)
         elif path == "/api/cases":
             self.send_json({"netz": NETZ, "nas": self.nas_verbindung(), "cases": self.store.list_cases(), "statuses": self.akte.statusliste(), "groups": self.store.groups(),
                             "ocr": bool(self.store.ocr and self.store.ocr.is_file()),

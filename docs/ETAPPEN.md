@@ -368,6 +368,10 @@ Teil 2 (umgesetzt, Schemaversion 7):
   Programmfenster die ganze Akte). **Eigene Briefe zählen als Dokumente**: Vorgangsliste „0 Dokumente · 2 Briefe“,
   Reiter „Dokumente“ mit den Briefen (Öffnen, Drucken oder PDF). Kästchen in Dialogen stehen wieder links neben
   dem Text; Anlagen und Versandoptionen im Briefdialog übersichtlich gruppiert. Titel ohne `**`-Fettmarken.
+- 0.30.7: **Gedruckt = versendet**: „Nach dem Speichern drucken“ erfasst den Brief zugleich als per Post versendet.
+  Ein versendeter Entwurf erscheint nicht mehr eigens in der Chronik; es bleibt der Eintrag „Versendet“ mit
+  demselben Brief. Skript und Stil werden mit Versionskennung geladen (`?v=…`), damit das Programmfenster nach
+  einem Update nicht die alte Darstellung zeigt.
 
 Die Trennung zwischen „Vorgänge“ (echte Daten) und „Beispiele“ (Demo) entfällt. Die Ansichten aus dem
 Prototyp arbeiten mit echten Daten: Übersicht, Posteingang, Vorgangsakte mit Chronik und Vorschau,

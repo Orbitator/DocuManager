@@ -583,12 +583,15 @@ const teilName = id => D.akte.teilvorgaenge.find(t => t.id === id)?.name || '';
 const kontaktName = id => { const k = D.kontakte.find(x => x.id === id); return k ? (k.kurzname || k.name) : ''; };
 function visibleEntries() {
   const a = D.akte;
-  return a.eintraege.filter(e => (S.teil === 'all' || e.teile.includes(S.teil) || !e.teile.length) && (S.ktype === 'alle' ||
+  // Ein versendeter Entwurf erscheint nicht mehr eigens: Der Versand-Eintrag trägt denselben Brief
+  return a.eintraege.filter(e => !(e.art === 'entwurf' && e.versendet_als) && (S.teil === 'all' || e.teile.includes(S.teil) || !e.teile.length) && (S.ktype === 'alle' ||
     (S.ktype.startsWith('typ:') ? e.typ === S.ktype.slice(4) :
     (S.ktype === 'gespraech' ? ['telefonat','notiz','entscheidung'].includes(e.kind || e.art) : S.ktype === 'ausgang' ? ['ausgang','nachweis'].includes(e.art) : e.art === S.ktype))));
 }
 function vAkte() {
   const a = D.akte, multi = a.teilvorgaenge.length > 1;
+  const gew = S.entry && a.eintraege.find(e => e.id === S.entry);
+  if (gew && gew.art === 'entwurf' && gew.versendet_als) S.entry = gew.versendet_als;  // zum versendeten Brief springen
   if (S.entry && !a.eintraege.some(e => e.id === S.entry)) S.entry = null;
   if (!S.entry) S.entry = (visibleEntries().find(e => e.dokument_id) || visibleEntries()[0])?.id || null;
   const head = `<div class="crumb"><a href="#vorgaenge">Vorgänge</a><span>/</span><span>${esc(a.bereich)}</span></div>
@@ -844,7 +847,7 @@ async function compose(bezugId, editId, vorschlag) {
       <label class="chk"><input type="checkbox" id="m-mailpdf" checked>Brief als PDF anhängen</label>
       ${anl.length ? '<label class="chk"><input type="checkbox" id="m-mailanl" checked>Ausgewählte Anlagen anhängen</label>' : ''}
       <span class="muted" style="font-size:12.5px">Beim Speichern öffnet sich in Apple Mail ein Entwurf mit Betreff, Brieftext und Anhängen. Gesendet wird in Mail.</span></span>
-     <label class="chk" id="m-printzeile"><input type="checkbox" id="m-print">Nach dem Speichern drucken</label>
+     <label class="chk" id="m-printzeile"><input type="checkbox" id="m-print"><span>Nach dem Speichern drucken <span class="muted">(gilt als per Post versendet)</span></span></label>
      <label class="chk"><input type="checkbox" id="m-sent">Als versendet in der Chronik erfassen</label>
      <label class="chk"><input type="checkbox" id="m-wv">Erinnerung an die Antwort setzen</label>
      <span id="m-wvopt" class="two" hidden><label>Antwort erwartet bis<input id="m-wvf" type="date"></label><label>In der Übersicht erinnern ab<input id="m-wve" type="date"></label>
@@ -861,11 +864,14 @@ async function compose(bezugId, editId, vorschlag) {
     const brief = {versandweg: weg === 'email' ? 'email' : null, email: weg === 'email' ? val('m-mailan').trim() || null : null, schrift: schrift !== 10.5 ? schrift : null, absender: absName && absName !== eigName ? absZeilen(absName).join('\n') : null, empfaenger: val('m-emp'), betreff: val('m-subj'), zeichen: val('m-zeichen'), datum: val('m-bdat'), bezug_datum: bezug ? dt(bezug.ereignis_datum) : null,
       anlagen: [...document.querySelectorAll('.m-att:checked')].map(x => x.value)};
     const titel = val('m-subj') || 'Brief';
-    const drucken = $('#m-print')?.checked, versand = $('#m-sent')?.checked ? {art: val('m-sva'), datum: val('m-svd'), empfaenger: brief.empfaenger} : null;
+    const drucken = $('#m-print')?.checked && weg !== 'email';
+    // Gedruckt = per Post versendet: dann gleich als versendet erfassen (der Entwurf verschwindet aus der Chronik)
+    const versand = $('#m-sent')?.checked ? {art: val('m-sva'), datum: val('m-svd'), empfaenger: brief.empfaenger}
+      : drucken && !(edit && edit.versendet_als) ? {art: 'Post', datum: isoHeute(), empfaenger: brief.empfaenger} : null;
     const wv = $('#m-wv')?.checked ? {faellig_am: val('m-wvf'), erinnern_am: val('m-wve') || null, zitat: antwortfrist(body, versand ? versand.datum : isoHeute()).zitat} : null;
     if (wv && !wv.faellig_am) { toast('Bitte angeben, bis wann Sie eine Antwort erwarten.'); return false; }
     if (wv && wv.erinnern_am && wv.erinnern_am > wv.faellig_am) { toast('Die Erinnerung muss vor oder am Antworttag liegen.'); return false; }
-    if (versand && !versand.empfaenger.trim()) { toast('Für den Versand bitte den Empfänger eintragen.'); $('#m-emp').focus(); return false; }
+    if (versand && !versand.empfaenger.trim() && $('#m-sent')?.checked) { toast('Für den Versand bitte den Empfänger eintragen.'); $('#m-emp').focus(); return false; }
     let mail = null;
     if (weg === 'email' && $('#m-mailopt')) {
       const an = val('m-mailan').trim();
@@ -903,7 +909,7 @@ async function compose(bezugId, editId, vorschlag) {
       if (teile.length) for (const t of teile) { const tv = a.teilvorgaenge.find(x => x.id === t); if (tv && tv.status !== 'Erledigt') await api('teilvorgaenge/' + t, {status: 'Schreiben verfassen'}); }
       else if (a.status !== 'Erledigt') await api('akte/' + a.id, {status: 'Schreiben verfassen'});
       await nachher();
-    }, (mail ? 'Brief gespeichert, E-Mail-Entwurf in Mail geöffnet.' + (versand ? ' Als per E-Mail versendet erfasst.' : '') : versand ? 'Brief gespeichert und als versendet erfasst. Status: Schreiben abgeschickt.' : edit ? 'Brief gespeichert.' : 'Entwurf angelegt. Status: Verfassen.')
+    }, (mail ? 'Brief gespeichert, E-Mail-Entwurf in Mail geöffnet.' + (versand ? ' Als per E-Mail versendet erfasst.' : '') : versand && drucken && !$('#m-sent')?.checked ? 'Brief gespeichert, zum Drucken geöffnet und als per Post versendet erfasst.' : versand ? 'Brief gespeichert und als versendet erfasst. Status: Schreiben abgeschickt.' : edit ? 'Brief gespeichert.' : 'Entwurf angelegt. Status: Verfassen.')
        + (wv ? ` Erinnerung ${wv.erinnern_am ? 'ab ' + dt(wv.erinnern_am) : 'am ' + dt(wv.faellig_am)}.` : ''));
     if (fenster && !entwurfId) fenster.close();
     return false;
