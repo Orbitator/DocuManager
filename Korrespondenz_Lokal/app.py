@@ -63,7 +63,7 @@ document.getElementById('f').onsubmit = async e => { e.preventDefault();
 
 def sitzungs_token():
     return hashlib.sha256(("documanager-sitzung:" + (PASSWORT or "")).encode()).hexdigest()
-APP_VERSION = "DocuManager 0.30.8 · Rücklöschtaste blättert nie zurück"
+APP_VERSION = "DocuManager 0.31.0 · Brief duplizieren, Druck wie aus der Vorschau"
 MAX_UPLOAD = 25 * 1024 * 1024
 MIN_MACOS = "14.0"
 SCHEMA_VERSION = 16

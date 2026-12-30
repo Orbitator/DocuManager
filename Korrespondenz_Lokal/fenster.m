@@ -11,6 +11,7 @@
 //  - Menüs mit Kopieren/Einfügen, Neu laden, Zoom; Beenden stoppt auch den lokalen Dienst
 #import <Cocoa/Cocoa.h>
 #import <WebKit/WebKit.h>
+#import <PDFKit/PDFKit.h>
 
 static NSString *kStart = @"http://127.0.0.1:8765/";  // mit Argument: Adresse des NAS (z. B. http://192.168.178.20:8765/)
 
@@ -357,15 +358,61 @@ static void setzeA4(NSPrintInfo *info) {
   }
   WKWebView *w = m.webView;
   if (![m.name isEqualToString:@"drucken"] || !w) return;
+  if (!w.window) { [self direktDrucken:w]; return; }
+  // Drucken wie aus der Vorschau-App: erst eine A4-PDF erzeugen (ohne Dialog), dann diese PDF über PDFKit drucken.
+  // Der direkte Druck der Webansicht schickte randlose bzw. eigene Seitenmaße, die der Drucker als falsches
+  // Papierformat meldete; eine PDF druckt macOS mit dem normalen A4-Papier des Druckers.
+  NSURL *ziel = [NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:
+                  [NSString stringWithFormat:@"DocuManager-Druck-%@.pdf", NSUUID.UUID.UUIDString]]];
+  NSPrintInfo *info = [self seitenFormat];
+  info.jobDisposition = NSPrintSaveJob;
+  info.dictionary[NSPrintJobSavingURL] = ziel;
+  NSPrintOperation *op = [w printOperationWithPrintInfo:info];
+  op.showsPrintPanel = NO;
+  op.showsProgressPanel = NO;
+  op.view.frame = w.bounds;
+  NSDictionary *auftrag = @{@"ziel": ziel, @"ansicht": w};
+  [op runOperationModalForWindow:w.window delegate:self didRunSelector:@selector(pdfFertig:erfolg:kontext:)
+                     contextInfo:(__bridge_retained void *)auftrag];
+}
+
+// A4, ohne Seitenränder (die Ränder setzt die Briefseite per @page), eine Seite breit
+- (NSPrintInfo *)seitenFormat {
   NSPrintInfo *info = [NSPrintInfo.sharedPrintInfo copy];
-  setzeA4(info);                                  // immer DIN A4, nie das Standardpapier des Systems
-  info.topMargin = info.bottomMargin = info.leftMargin = info.rightMargin = 0;  // Ränder setzt die Seite (@page)
+  setzeA4(info);
+  info.topMargin = info.bottomMargin = info.leftMargin = info.rightMargin = 0;
   info.horizontalPagination = NSPrintingPaginationModeFit;
   info.verticalPagination = NSPrintingPaginationModeAutomatic;
   info.horizontallyCentered = NO;
   info.verticallyCentered = NO;
-  NSPrintOperation *op = [w printOperationWithPrintInfo:info];
-  op.showsPrintPanel = YES;  // der macOS-Druckdialog (auf Deutsch, da das Programm deutsch lokalisiert ist)
+  return info;
+}
+
+- (void)pdfFertig:(NSPrintOperation *)op erfolg:(BOOL)ok kontext:(void *)k {
+  NSDictionary *auftrag = (__bridge_transfer NSDictionary *)k;
+  NSURL *ziel = auftrag[@"ziel"];
+  WKWebView *w = auftrag[@"ansicht"];
+  NSData *daten = ok ? [NSData dataWithContentsOfURL:ziel] : nil;
+  [NSFileManager.defaultManager removeItemAtURL:ziel error:nil];
+  PDFDocument *pdf = daten ? [[PDFDocument alloc] initWithData:daten] : nil;
+  dispatch_async(dispatch_get_main_queue(), ^{  // erst nach dem Schließen des ersten Vorgangs den Druckdialog zeigen
+    if (!pdf || pdf.pageCount == 0) { [self direktDrucken:w]; return; }  // Rückfall: Webansicht direkt drucken
+    NSPrintInfo *info = [NSPrintInfo.sharedPrintInfo copy];
+    setzeA4(info);  // A4 mit den normalen Rändern des Druckers – wie beim Druck aus der Vorschau-App
+    NSPrintOperation *druck = [pdf printOperationForPrintInfo:info scalingMode:kPDFPrintPageScaleNone autoRotate:YES];
+    druck.showsPrintPanel = YES;  // der macOS-Druckdialog
+    druck.printPanel.options |= NSPrintPanelShowsPaperSize | NSPrintPanelShowsOrientation | NSPrintPanelShowsPreview;
+    druck.showsProgressPanel = YES;
+    druck.jobTitle = w.title.length ? w.title : @"Brief";
+    if (w.window) [druck runOperationModalForWindow:w.window delegate:nil didRunSelector:nil contextInfo:nil];
+    else [druck runOperation];
+  });
+}
+
+// Rückfall (bisheriger Weg): die Webansicht direkt drucken
+- (void)direktDrucken:(WKWebView *)w {
+  NSPrintOperation *op = [w printOperationWithPrintInfo:[self seitenFormat]];
+  op.showsPrintPanel = YES;
   op.printPanel.options |= NSPrintPanelShowsPaperSize | NSPrintPanelShowsOrientation | NSPrintPanelShowsPreview;
   op.showsProgressPanel = YES;
   op.view.frame = w.bounds;

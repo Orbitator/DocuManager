@@ -951,6 +951,22 @@ class Akte:
                     VALUES(?,?,?,?,?,?,?,?)""", (ziel, e["art"], e["titel"], e["ereignis_datum"], e["richtung"],
                                                  e["dokument_id"], e["text"], e["quelle"]))
 
+    def brief_duplizieren(self, eintrag_id):
+        """Legt aus einem (auch versendeten) Brief einen neuen Entwurf mit Text, Empfänger und Anlagen an."""
+        with closing(self.connect()) as db, db:
+            e = db.execute("SELECT * FROM eintrag WHERE id=? AND geloescht_am IS NULL", (eintrag_id,)).fetchone()
+            if not e or not e["brief"]:
+                raise ValueError("Nur ein Brief lässt sich duplizieren.")
+            heute = self.today()
+            brief = json.loads(e["brief"])
+            brief["datum"] = f"{heute[8:10]}.{heute[5:7]}.{heute[:4]}"  # neues Briefdatum: heute
+            neu = db.execute("""INSERT INTO eintrag(vorgang_id,art,titel,ereignis_datum,richtung,kontakt_id,bezug_id,text,brief)
+                VALUES(?,?,?,?,?,?,?,?,?)""", (e["vorgang_id"], "entwurf", e["titel"], heute, e["richtung"], e["kontakt_id"],
+                                                e["bezug_id"], e["text"], json.dumps(brief, ensure_ascii=False))).lastrowid
+            db.executemany("INSERT INTO eintrag_teil VALUES(?,?)", ((neu, r[0]) for r in db.execute(
+                "SELECT teilvorgang_id FROM eintrag_teil WHERE eintrag_id=?", (eintrag_id,)).fetchall()))
+        return neu
+
     def versand_erfassen(self, entwurf_id, data):
         """Erfasst den Versand eines Entwurfs. Die verwendete Anschrift wird als Text festgehalten."""
         art = _choice(data.get("art"), VERSAND_ARTEN, "Versandart")
@@ -1717,6 +1733,7 @@ def _route_table():
         ("POST", r"/api/akte/(\d+)/eintraege", lambda a, m, d: {"id": a.eintrag_anlegen(i(m[1]), d)}),
         ("POST", r"/api/eintraege/(\d+)", lambda a, m, d: a.eintrag_aendern(i(m[1]), d)),
         ("POST", r"/api/eintraege/(\d+)/versand", lambda a, m, d: {"id": a.versand_erfassen(i(m[1]), d)}),
+        ("POST", r"/api/eintraege/(\d+)/duplizieren", lambda a, m, d: {"id": a.brief_duplizieren(i(m[1]))}),
         ("POST", r"/api/akte/(\d+)/fristen", lambda a, m, d: {"id": a.frist_anlegen(i(m[1]), d)}),
         ("POST", r"/api/fristen/(\d+)", lambda a, m, d: a.frist_aendern(i(m[1]), d)),
         ("POST", r"/api/bereiche", lambda a, m, d: {"name": a.bereich_anlegen(d.get("name"))}),
@@ -1916,6 +1933,13 @@ def test_akte(store):
     mit_brief = akte.eintrag_anlegen(kia, {"art": "entwurf", "titel": "Mahnung", "datum": heute, "teile": [heck],
                                            "brief": {"empfaenger": "Allsicher AG\nPostfach 1\n50668 Köln"}})
     ohne_brief = akte.eintrag_anlegen(kia, {"art": "entwurf", "titel": "Notiz an Werkstatt", "datum": heute, "teile": [heck]})
+    kopie = akte.brief_duplizieren(aus1_vorlage := akte.versand_erfassen(akte.eintrag_anlegen(kia, {"art": "entwurf",
+        "titel": "Mahnung 2", "datum": "2026-10-01", "teile": [heck], "text": "Bitte zahlen.",
+        "brief": {"empfaenger": "Allsicher AG", "datum": "01.10.2026", "anlagen": ["Rechnung"]}}), {"art": "Post"}))
+    alle_k = {e["id"]: e for e in akte.akte(kia)["eintraege"]}
+    assert alle_k[kopie]["art"] == "entwurf" and not alle_k[kopie]["versendet_als"] and alle_k[kopie]["text"] == "Bitte zahlen."
+    assert alle_k[kopie]["brief"]["empfaenger"] == "Allsicher AG" and alle_k[kopie]["brief"]["anlagen"] == ["Rechnung"]
+    assert alle_k[kopie]["brief"]["datum"] != "01.10.2026" and alle_k[kopie]["teile"] == [heck] and alle_k[aus1_vorlage]["art"] == "ausgang"
     fett_titel = akte.eintrag_anlegen(kia, {"art": "entwurf", "titel": "**Widerspruch**", "datum": heute, "teile": [heck]})
     assert {e["id"]: e for e in akte.akte(kia)["eintraege"]}[fett_titel]["titel"] == "Widerspruch"  # keine Sternchen im Titel
     aus1, aus2 = akte.versand_erfassen(mit_brief, {"art": "Post"}), akte.versand_erfassen(ohne_brief, {"art": "Post"})

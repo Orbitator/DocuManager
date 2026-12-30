@@ -35,6 +35,7 @@ Die bisherigen Schnittstellen (`/api/cases`, Dokumente, Scan, Chat) bleiben unve
 | Pfad | Körper |
 |---|---|
 | POST `/api/akte/{id}` | beliebige von `titel`, `beschreibung`, `bereich`, `status`, `zustaendig`, `naechster_schritt` |
+| POST `/api/eintraege/{id}/duplizieren` | – (legt aus einem Brief einen neuen Entwurf an, Antwort `{id}`) |
 | POST `/api/akte/{id}/schlagwoerter` | `{"namen": ["Auto", "2026"]}` (ersetzt die Liste) |
 | POST `/api/akte/{id}/teilvorgaenge` | `name`, optional `status`, `zustaendig`, `naechster_schritt` |
 | POST `/api/teilvorgaenge/{id}` | Felder wie beim Anlegen |

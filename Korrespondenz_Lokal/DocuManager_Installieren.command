@@ -115,7 +115,7 @@ chmod +x "$app/Contents/MacOS/DocuManager"
 
 # Eigenes Programmfenster (WebKit) bauen: DocuManager öffnet sich dann ohne Browser
 mkdir -p "$ziel/Daten/Logs"
-if /usr/bin/clang -fobjc-arc -O2 -mmacosx-version-min=14.0 -framework Cocoa -framework WebKit -framework ApplicationServices \
+if /usr/bin/clang -fobjc-arc -O2 -mmacosx-version-min=14.0 -framework Cocoa -framework WebKit -framework ApplicationServices -framework PDFKit \
      "$ziel/fenster.m" -o "$app/Contents/MacOS/DocuManagerFenster" 2> "$ziel/Daten/Logs/fenster_bau.log"; then
   print "Eigenes Programmfenster eingerichtet (ohne Browser)."
 else

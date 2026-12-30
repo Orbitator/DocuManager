@@ -663,6 +663,7 @@ function preview() {
   if (e.art === 'eingang') knoepfe.push(`<button class="btn sm pri" data-act="compose" data-bezug="${e.id}">${I('draft')}Antwort verfassen</button>`);
   if (e.art === 'entwurf' && !e.versendet_als) knoepfe.push(`<button class="btn sm" data-act="compose" data-edit="${e.id}">${I('draft')}Brief bearbeiten</button>`);
   if (e.brief) knoepfe.push(`<a class="btn sm" href="/api/eintraege/${e.id}/brief" target="_blank" rel="noopener">Drucken oder PDF</a>`);
+  if (e.brief && (e.art === 'ausgang' || e.versendet_als)) knoepfe.push(`<button class="btn sm" data-act="brief-dup" data-id="${e.id}" title="Neuen Entwurf mit demselben Text, Empfänger und Anlagen anlegen">${I('draft')}Duplizieren</button>`);
   knoepfe.push(`<button class="btn sm ghost" data-act="entry-edit" data-id="${e.id}">Bearbeiten</button>`);
   const kopf = `<div class="pv-h"><div><h2>${esc(e.titel)}</h2><span class="muted">${esc(e.typ || KIND[e.art][0])}${e.kontakt_id ? ` · ${e.richtung || ''} ${esc(kontaktName(e.kontakt_id))}` : ''} · ${dt(e.ereignis_datum)}</span></div>
    <span style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end">${knoepfe.join('')}</span></div>`;
@@ -1937,6 +1938,7 @@ document.addEventListener('click', async ev => {
   case 'tab': S.tab = el.dataset.id; await render(); break;
   case 'teil': S.teil = el.dataset.id === 'all' ? 'all' : +el.dataset.id; S.entry = null; paintAkte(); break;
   case 'ktype': S.ktype = el.dataset.id; S.entry = null; paintAkte(); break;
+  case 'brief-dup': try { const r = await api(`eintraege/${id}/duplizieren`, {}); S.entry = r.id; await render(); toast('Kopie als neuer Entwurf angelegt.'); await compose(null, r.id); } catch (err) { toast(err.message); } break;
   case 'brief-zeigen': S.tab = 'chronik'; S.entry = id; await render(); break;
   case 'entry': if (S.entry !== id) { S.entry = id; paintAkte(); if (innerWidth <= 1100) document.querySelector('.akte .r')?.scrollIntoView({behavior: 'smooth'}); } break;
   case 'teil-add': modal('Teilvorgang hinzufügen', `<label>Name<input id="m-tn" maxlength="120" placeholder="z. B. Heckschaden"></label><div class="two"><label>Status<select id="m-ts">${statusOptions('Offen')}</select></label><label>Zuständig<input id="m-tz" value="Ich"></label></div><label>Nächster Schritt<input id="m-tx"></label>`, async () => {

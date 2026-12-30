@@ -375,6 +375,11 @@ Teil 2 (umgesetzt, Schemaversion 7):
 - 0.30.8: **Rücklöschtaste (⌫) blättert nie zurück**, auch nicht in Briefvorschau, PDF-Ansicht oder Druckfenster:
   Das Programmfenster sperrt die Taste außerhalb von Eingabefeldern in jedem Rahmen, schaltet WebKits
   Zurück-Belegung ab und lässt keine Zurück-/Vor-Navigation zu.
+- 0.31.0: **Brief duplizieren**: Ein versendeter Brief lässt sich als neuer Entwurf kopieren (Text, Empfänger,
+  Kontakt, Bezug, Anlagen, Teilvorgänge; Briefdatum heute) und gleich bearbeiten (`POST /api/eintraege/{id}/duplizieren`).
+  **Druck wie aus der Vorschau-App**: Das Programmfenster erzeugt zuerst eine A4-PDF und druckt diese über PDFKit
+  mit den normalen Rändern des Druckers. Der direkte Druck der Webansicht (randlos, eigene Seitenmaße) meldete
+  der Drucker als falsches Papierformat. Rückfall auf den direkten Druck, falls die PDF nicht entsteht.
 
 Die Trennung zwischen „Vorgänge“ (echte Daten) und „Beispiele“ (Demo) entfällt. Die Ansichten aus dem
 Prototyp arbeiten mit echten Daten: Übersicht, Posteingang, Vorgangsakte mit Chronik und Vorschau,

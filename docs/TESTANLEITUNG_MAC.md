@@ -235,6 +235,9 @@ Erst wenn Schritt 2 bis 4 funktionieren. Die bisherige Anwendung vorher beenden.
    der Drucker meldet kein falsches Format. Ebenso „Als PDF sichern“: Die PDF hat 210 × 297 mm
    (Vorschau → Werkzeuge → Informationen).
 6. (ab 0.30.5) Der Druckdialog erscheint **auf Deutsch** und zeigt Papierformat „A4“ und eine Vorschau.
+9. (ab 0.31.0) Brief drucken: Kurz nach dem Klick erscheint der Druckdialog mit **A4**; der Drucker meldet kein
+   falsches Papierformat (gleiches Ergebnis wie beim Druck einer PDF aus der Vorschau-App). Ein versendeter Brief
+   hat den Knopf **Duplizieren**: Es öffnet sich ein neuer Entwurf mit demselben Text und Empfänger.
 8. (ab 0.30.8) In der Akte auf die Briefvorschau klicken, dann ⌫ drücken: Die Ansicht bleibt stehen. In einem
    Textfeld löscht ⌫ wie gewohnt.
 7. (ab 0.30.4) Einen einseitigen Brief, der die Seite fast füllt, drucken: Es kommt **eine** Seite, keine leere zweite. Versand erfassen: Die Anschrift aus dem Brief ist vorgewählt, **Versand speichern** genügt.
