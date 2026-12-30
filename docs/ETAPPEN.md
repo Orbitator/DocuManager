@@ -357,6 +357,9 @@ Teil 2 (umgesetzt, Schemaversion 7):
   (`PMPrinterGetPaperList`, 210 × 297 mm) und setzt es als Seitenformat, auch als Standard des Programms; ein
   bloßer Papiername fiel bei manchen Treibern auf US-Letter/Legal zurück. Beim Zusammenfügen von Dokumenten
   werden Seiten in US-Letter/Legal u. Ä. auf A4 eingepasst. Druck aus dem Browser: `@page{size:A4}`.
+- 0.30.4: **Keine leere Folgeseite** bei gut gefüllten einseitigen Briefen: Im Druck entfallen der untere
+  Innenabstand des Blatts (20 mm) und der Abstand nach dem letzten Absatz; den unteren Rand setzt `@page`.
+  Druck und Vorschau verteilen damit gleich (Seite 1: 100–279 mm).
 
 Die Trennung zwischen „Vorgänge“ (echte Daten) und „Beispiele“ (Demo) entfällt. Die Ansichten aus dem
 Prototyp arbeiten mit echten Daten: Übersicht, Posteingang, Vorgangsakte mit Chronik und Vorschau,

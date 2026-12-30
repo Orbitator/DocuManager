@@ -209,7 +209,10 @@ body{{margin:0;background:#eceef3;font-family:Arial,"Helvetica Neue",Helvetica,s
 .anlagen{{margin-top:8mm}}
 .leiste{{position:sticky;top:0;z-index:2;background:#1f2a5a;color:#fff;padding:8px 16px;font-size:13px;display:flex;gap:12px;align-items:center}}
 .leiste button{{font:inherit;padding:4px 10px;border-radius:6px;border:0;cursor:pointer}}
-@media print{{body{{background:#fff}}.leiste{{display:none}}.blatt{{margin:0;box-shadow:none;min-height:0;zoom:1!important}}}}
+/* Druck: kein Innenabstand unten und kein Absatzabstand nach dem letzten Absatz – sonst rutscht bei einer gut
+   gefüllten Seite nur dieser Leerraum auf eine zweite, leere Seite (den unteren Rand setzt @page). */
+@media print{{body{{background:#fff}}.leiste{{display:none}}.blatt{{margin:0;box-shadow:none;min-height:0;zoom:1!important;padding-bottom:0}}
+  .inhalt>:last-child{{margin-bottom:0}}}}
 </style></head><body>
 <div class="leiste">{'Versendet' if e.get('art') == 'ausgang' else 'Entwurf'} · {esc(e.get('titel'))}<span style="flex:1"></span>
 <span style="opacity:.8">DIN 5008 · Anschrift im Sichtfenster</span><button onclick="print()">Drucken oder als PDF sichern</button></div>
@@ -378,6 +381,7 @@ def test_export(store):
     assert e["brief"]["betreff"].startswith("Stellungnahme")
     seite = brief_html(e, "A. Mustermann\nLindenweg 4\n50733 Köln")
     assert "top:calc(55mm - var(--oben))" in seite and "@page{size:A4;margin:15mm 0 18mm 0}" in seite  # Sichtfenster, Rand ab Seite 2
+    assert "zoom:1!important;padding-bottom:0}" in seite and ".inhalt>:last-child{margin-bottom:0}" in seite  # keine leere Folgeseite
     gruss = brief_html({"titel": "T", "text": "Sehr geehrte Damen und Herren,\n\nText.\n\nMit freundlichen Grüßen\n\nA. Mustermann",
                         "brief": {"empfaenger": "X"}}, "A. Mustermann")
     assert '<p class="name">A. Mustermann</p>' in gruss

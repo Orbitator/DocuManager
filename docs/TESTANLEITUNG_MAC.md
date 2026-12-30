@@ -233,7 +233,8 @@ Erst wenn Schritt 2 bis 4 funktionieren. Die bisherige Anwendung vorher beenden.
 4. ⌘Q oder Fenster schließen: DocuManager beendet sich vollständig.
 5. (ab 0.30.3) Brief **Drucken oder PDF**: Im Druckdialog steht als Papierformat **A4** (Details einblenden),
    der Drucker meldet kein falsches Format. Ebenso „Als PDF sichern“: Die PDF hat 210 × 297 mm
-   (Vorschau → Werkzeuge → Informationen). Versand erfassen: Die Anschrift aus dem Brief ist vorgewählt, **Versand speichern** genügt.
+   (Vorschau → Werkzeuge → Informationen).
+6. (ab 0.30.4) Einen einseitigen Brief, der die Seite fast füllt, drucken: Es kommt **eine** Seite, keine leere zweite. Versand erfassen: Die Anschrift aus dem Brief ist vorgewählt, **Versand speichern** genügt.
 
 ## 19. Daten auf dem NAS (ab 0.30)
 
