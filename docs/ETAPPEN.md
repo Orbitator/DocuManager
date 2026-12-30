@@ -353,6 +353,10 @@ Teil 2 (umgesetzt, Schemaversion 7):
 - 0.30.2: **Neuer Brief übernimmt den Empfänger aus dem vorigen Brief** des Vorgangs (Anschriftenblock, Kontakt,
   „Ihr Zeichen“, E-Mail-Adresse), mit Hinweis „aus dem Brief vom …“. Ausnahme: Eine Antwort auf ein Schreiben
   eines anderen Kontakts geht an dessen Anschrift.
+- 0.30.3: **DIN A4 zuverlässig**: Das Programmfenster sucht beim gewählten Drucker dessen A4-Papier
+  (`PMPrinterGetPaperList`, 210 × 297 mm) und setzt es als Seitenformat, auch als Standard des Programms; ein
+  bloßer Papiername fiel bei manchen Treibern auf US-Letter/Legal zurück. Beim Zusammenfügen von Dokumenten
+  werden Seiten in US-Letter/Legal u. Ä. auf A4 eingepasst. Druck aus dem Browser: `@page{size:A4}`.
 
 Die Trennung zwischen „Vorgänge“ (echte Daten) und „Beispiele“ (Demo) entfällt. Die Ansichten aus dem
 Prototyp arbeiten mit echten Daten: Übersicht, Posteingang, Vorgangsakte mit Chronik und Vorschau,

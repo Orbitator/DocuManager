@@ -574,3 +574,4 @@ button.norm{font:inherit;color:var(--accent,#2f4bd0);background:none;border:0;pa
 .kistatus .ks-punkt{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--warn);margin-right:6px;vertical-align:1px}
 .kistatus.blink{animation:ksblink 1.2s ease 2}
 @keyframes ksblink{50%{background:var(--warn-soft);color:var(--fg)}}
+@page{size:A4}  /* Druck aus dem Browser: immer DIN A4 */

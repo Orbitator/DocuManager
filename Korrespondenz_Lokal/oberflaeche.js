@@ -1188,9 +1188,16 @@ async function kombinieren(ids, titel) {
     const bytes = new Uint8Array(await res.arrayBuffer()), typ = res.headers.get('content-type') || p.mime;
     if (bytes[0] === 0x25 && bytes[1] === 0x50 && bytes[2] === 0x44 && bytes[3] === 0x46) {  // %PDF
       const quelle = await PDFDocument.load(bytes, {ignoreEncryption: true});
-      for (const seite of await ziel.copyPages(quelle, quelle.getPageIndices())) {
-        if (rot) seite.setRotation(degrees((seite.getRotation().angle + rot) % 360));
-        ziel.addPage(seite);
+      const istA4 = s => { const {width: w, height: h} = s.getSize(), [k, g] = w < h ? [w, h] : [h, w]; return Math.abs(k - 595.28) < 3 && Math.abs(g - 841.89) < 3; };
+      for (const [i, quellSeite] of quelle.getPages().entries()) {
+        const winkel = (quellSeite.getRotation().angle + rot) % 360;
+        if (istA4(quellSeite)) { const [seite] = await ziel.copyPages(quelle, [i]); if (rot) seite.setRotation(degrees(winkel)); ziel.addPage(seite); continue; }
+        // US-Letter/Legal o. Ä.: auf DIN A4 einpassen, damit der Drucker kein falsches Format meldet
+        const [eingebettet] = await ziel.embedPages([quellSeite]);
+        const {width: w, height: h} = quellSeite.getSize(), quer = w > h, B = quer ? 841.89 : 595.28, H = quer ? 595.28 : 841.89, f = Math.min(B / w, H / h);
+        const a4 = ziel.addPage([B, H]);
+        a4.drawPage(eingebettet, {x: (B - w * f) / 2, y: (H - h * f) / 2, width: w * f, height: h * f});
+        if (winkel) a4.setRotation(degrees(winkel));
       }
     } else {  // Bild auf eine A4-Seite (hoch oder quer) einpassen
       const bild = bytes[0] === 0xFF && bytes[1] === 0xD8 ? await ziel.embedJpg(bytes) : bytes[0] === 0x89 && bytes[1] === 0x50 ? await ziel.embedPng(bytes) : await ziel.embedPng(await alsPng(bytes, typ));

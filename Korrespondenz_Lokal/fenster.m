@@ -24,6 +24,33 @@ static NSString *kStart = @"http://127.0.0.1:8765/";  // mit Argument: Adresse d
 @property NSInteger versuche;
 @end
 
+// DIN A4 erzwingen: das A4-Papier des gewählten Druckers suchen und als Seitenformat setzen.
+// Nur einen Papiernamen vorzugeben genügt nicht immer – manche Treiber nennen A4 anders und fallen
+// dann auf ihr Standardpapier (US-Letter/Legal) zurück, was der Drucker als falsches Format meldet.
+static void setzeA4(NSPrintInfo *info) {
+  info.paperName = @"iso-a4";
+  info.paperSize = NSMakeSize(595.276, 841.89);   // 210 × 297 mm in Punkt
+  info.orientation = NSPaperOrientationPortrait;
+  PMPrinter drucker = NULL;
+  if (PMSessionGetCurrentPrinter((PMPrintSession)info.PMPrintSession, &drucker) != noErr || !drucker) return;
+  CFArrayRef papiere = NULL;  // gehört dem Drucker, nicht freigeben
+  if (PMPrinterGetPaperList(drucker, &papiere) != noErr || !papiere) return;
+  for (CFIndex i = 0; i < CFArrayGetCount(papiere); i++) {
+    PMPaper papier = (PMPaper)CFArrayGetValueAtIndex(papiere, i);
+    double b = 0, h = 0;
+    PMPaperGetWidth(papier, &b);
+    PMPaperGetHeight(papier, &h);
+    if (fabs(b - 595.276) > 3 || fabs(h - 841.89) > 3) continue;
+    PMPageFormat format = NULL;
+    if (PMCreatePageFormatWithPMPaper(&format, papier) == noErr && format) {
+      PMCopyPageFormat(format, (PMPageFormat)info.PMPageFormat);
+      [info updateFromPMPageFormat];
+      PMRelease(format);
+    }
+    break;
+  }
+}
+
 @implementation Fenster
 
 - (BOOL)intern:(NSURL *)u {
@@ -114,6 +141,7 @@ static NSString *kStart = @"http://127.0.0.1:8765/";  // mit Argument: Adresse d
 - (void)original:(id)s { [self aktiveAnsicht].pageZoom = 1.0; }
 
 - (void)applicationDidFinishLaunching:(NSNotification *)n {
+  setzeA4(NSPrintInfo.sharedPrintInfo);  // auch Standard-Druckformat dieses Programms: DIN A4
   self.neben = [NSMutableArray new];
   self.ziele = [NSMapTable weakToStrongObjectsMapTable];
   [self menue];
@@ -321,9 +349,7 @@ static NSString *kStart = @"http://127.0.0.1:8765/";  // mit Argument: Adresse d
   WKWebView *w = m.webView;
   if (![m.name isEqualToString:@"drucken"] || !w) return;
   NSPrintInfo *info = [NSPrintInfo.sharedPrintInfo copy];
-  info.paperName = @"iso-a4";                     // immer DIN A4, nie das US-Letter-Standardpapier des Systems
-  info.paperSize = NSMakeSize(595.276, 841.89);   // 210 × 297 mm in Punkt
-  info.orientation = NSPaperOrientationPortrait;
+  setzeA4(info);                                  // immer DIN A4, nie das Standardpapier des Systems
   info.topMargin = info.bottomMargin = info.leftMargin = info.rightMargin = 0;  // Ränder setzt die Seite (@page)
   info.horizontalPagination = NSPrintingPaginationModeFit;
   info.verticalPagination = NSPrintingPaginationModeAutomatic;
